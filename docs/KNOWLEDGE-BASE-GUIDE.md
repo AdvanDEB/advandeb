@@ -90,7 +90,7 @@ partition of the document nearest-neighbour graph.
 ## 4. Measured quality
 
 Query set: 59 queries built from stylized facts, relevance judged per paper
-by two independent judges (`knowledge-builder/eval/README.md`). Relevance is
+by two independent language-model judges that must agree (`knowledge-builder/eval/README.md`). Relevance is
 pooled, so the figures compare configurations; they are not absolute recall.
 
 | Configuration | R@5 | R@10 | R@20 | MRR |
