@@ -1333,18 +1333,117 @@ def cluster_key(run_id: str, level: str, cluster: int) -> str:
     return safe_key(f"{run_id}__{level}__{cluster}")
 
 
+#: Particles of author names ("van der Meer") that surface as keywords in
+#: clusters dominated by a few authors; they say nothing about the topic.
+TITLE_SKIP_TERMS = frozenset({"van", "der", "den", "de", "von", "la", "le", "di"})
+
+
+def cluster_title(terms: Sequence[str], cluster: int, max_terms: int = 4) -> str:
+    """
+    A readable name for a cluster, built from its keyword label and nothing
+    else: the first ``max_terms`` terms that are not contained in another
+    one ("life" is dropped next to "life history") and are not name particles,
+    comma-separated, first letter capitalised. Deterministic; a cluster without
+    usable terms is "Cluster N".
+    """
+    ordered = [str(t).strip() for t in terms if str(t).strip() and str(t).strip().lower() not in TITLE_SKIP_TERMS]
+    kept: List[str] = []
+    for i, term in enumerate(ordered):
+        words = set(term.split())
+        if any(j != i and term != other and words < set(other.split()) for j, other in enumerate(ordered)):
+            continue
+        if term not in kept:
+            kept.append(term)
+        if len(kept) == max_terms:
+            break
+    if not kept:
+        return f"Cluster {cluster}"
+    text = ", ".join(kept)
+    return text[0].upper() + text[1:]
+
+
 def cluster_vertices(level: str, summaries: Sequence[Mapping[str, Any]], *, model: str, run_id: str,
-                     method: str, params: Mapping[str, Any]) -> Iterator[Dict[str, Any]]:
-    """``clusters`` vertex documents: one per cluster of one level of one run."""
+                     method: str, params: Mapping[str, Any],
+                     extra: Optional[Mapping[int, Mapping[str, Any]]] = None) -> Iterator[Dict[str, Any]]:
+    """
+    ``clusters`` vertex documents: one per cluster of one level of one run.
+
+    ``label`` is the keyword list of the build, ``title`` the readable name
+    derived from it (cluster_title). ``central_titles`` carries the text of the
+    most central members so a reader needs no join to see what a cluster is
+    about. ``extra`` adds per-cluster fields (the coverage numbers of a
+    document cluster).
+    """
     for s in summaries:
-        yield {
-            "_key": cluster_key(run_id, level, int(s["cluster"])),
-            "level": level, "cluster": int(s["cluster"]), "size": int(s["size"]),
+        number = int(s["cluster"])
+        central = list(s.get("central_members") or [])
+        doc = {
+            "_key": cluster_key(run_id, level, number),
+            "level": level, "cluster": number, "size": int(s["size"]),
             "label": list(s.get("label") or []),
-            "central_members": [m["id"] for m in s.get("central_members") or []],
+            "title": cluster_title(s.get("label") or [], number),
+            "central_members": [m["id"] for m in central],
+            "central_titles": [str(m.get("title") or m.get("statement") or m.get("text") or "")[:300]
+                               for m in central],
             "cohesion": s.get("cohesion"), "nearest_centroid_sim": s.get("nearest_centroid_sim"),
+            "nearest_cluster": s.get("nearest_cluster"), "external_edge_share": s.get("external_edge_share"),
             "method": method, "params": dict(params), "model": model, "run_id": run_id,
         }
+        if extra and number in extra:
+            doc.update(extra[number])
+        yield doc
+
+
+COVERAGE_INT_FIELDS = ("sf_number", "n_docs", "n_similar_facts", "n_fact_docs", "n_support", "n_oppose",
+                       "weakness_rank")
+COVERAGE_FLOAT_FIELDS = ("best_doc_sim", "top_docs_mean_sim")
+
+
+def _number(value: Any, kind) -> Any:
+    if value is None or value == "":
+        return None
+    try:
+        out = kind(float(value)) if kind is int else float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if isinstance(out, float) and out != out else out
+
+
+def coverage_documents(sf_rows: Sequence[Mapping[str, Any]], category_rows: Sequence[Mapping[str, Any]], *,
+                       run_id: str, model: str, doc_threshold: Optional[float],
+                       fact_threshold: Optional[float]) -> Iterator[Dict[str, Any]]:
+    """
+    ``similarity_coverage`` documents: the coverage table of a run.
+
+    ``level == "stylized_fact"``: one per stylized fact (rows of
+    coverage_rows, as written to coverage/stylized_facts.csv), with the
+    thresholds its counts were taken at. ``level == "category"``: one per
+    category (aggregate_coverage). Values read back from CSV are typed here.
+    """
+    for r in sf_rows:
+        doc: Dict[str, Any] = {
+            "_key": _edge_key(run_id, "coverage", "stylized_fact", str(r["sf_id"])),
+            "level": "stylized_fact", "sf_id": str(r["sf_id"]),
+            "category": r.get("category") or None, "statement": r.get("statement") or "",
+            "best_doc_id": r.get("best_doc_id") or None, "best_doc_title": r.get("best_doc_title") or None,
+            "doc_threshold": doc_threshold, "fact_threshold": fact_threshold,
+            "model": model, "run_id": run_id,
+        }
+        for f in COVERAGE_INT_FIELDS:
+            doc[f] = _number(r.get(f), int)
+        for f in COVERAGE_FLOAT_FIELDS:
+            doc[f] = _number(r.get(f), float)
+        yield doc
+    for r in category_rows:
+        doc = {"_key": _edge_key(run_id, "coverage", "category", str(r.get("category"))),
+               "level": "category", "category": r.get("category") or None,
+               "doc_threshold": doc_threshold, "fact_threshold": fact_threshold,
+               "model": model, "run_id": run_id}
+        for f, v in r.items():
+            if f == "category":
+                continue
+            doc[f] = _number(v, int) if f in ("n_sf", "total_support") else _number(v, float)
+        yield doc
 
 
 def cluster_membership_edges(level: str, assignments: Mapping[str, int], *, run_id: str,

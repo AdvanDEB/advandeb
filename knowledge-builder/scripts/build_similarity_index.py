@@ -7,8 +7,11 @@ Build, query and (optionally) persist the similarity layer of the knowledge base
               stylized-fact coverage tables into a run directory
     related   related_documents(doc_id, k) over a run directory
     persist   the ArangoDB shape of a run: ``similar_to`` edges, ``clusters``
-              vertices, ``in_cluster`` edges, one ``similarity_runs`` record.
-              Dry run by default; see below.
+              vertices (keyword label, readable title, central members),
+              ``in_cluster`` edges, the ``similarity_coverage`` table (one row
+              per stylized fact and per category) and one ``similarity_runs``
+              record. Dry run by default; see below. This is what the app
+              reads (app/backend/app/services/kb_similarity_service.py).
 
 What ``build`` reads, and what it leaves alone
 ----------------------------------------------
@@ -868,7 +871,42 @@ EDGE_COLLECTION = "similar_to"
 CLUSTER_COLLECTION = "clusters"
 MEMBERSHIP_COLLECTION = "in_cluster"
 RUNS_COLLECTION = "similarity_runs"
+COVERAGE_COLLECTION = "similarity_coverage"
 IMPORT_BATCH = 5000
+
+#: Stored with the run, shown wherever the numbers are shown.
+RUN_CAVEATS = (
+    "Similarity is the cosine of sentence-embedding vectors; it measures closeness of wording and topic, "
+    "not agreement, evidence or correctness.",
+    "The coverage threshold was calibrated on a small set of judged queries. A stylized fact with no document "
+    "above it has no library document close enough by that measure; this is not a verified absence of literature.",
+    "The stylized-fact catalogue contains some off-topic statements; those appear as uncovered because the "
+    "library is not about them.",
+    "Curated sf_support edges and embedding coverage agree only weakly; a fact can have support edges and no "
+    "document above the threshold, and the reverse.",
+)
+
+
+def read_csv(path: Path) -> List[Dict[str, Any]]:
+    if not path.is_file():
+        return []
+    with path.open(encoding="utf-8", newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def cluster_coverage_extra(run_dir: Path) -> Dict[int, Dict[str, Any]]:
+    """Per document cluster: how many stylized facts find their documents there."""
+    out: Dict[int, Dict[str, Any]] = {}
+    for r in read_csv(run_dir / "coverage" / "by_document_cluster.csv"):
+        try:
+            out[int(r["cluster"])] = {
+                "n_sf_with_a_document_here": int(float(r["n_sf_with_a_document_here"])),
+                "n_sf_best_document_here": int(float(r["n_sf_best_document_here"])),
+                "sf_document_pairs_above_threshold": int(float(r["sf_document_pairs_above_threshold"])),
+            }
+        except (KeyError, ValueError):
+            continue
+    return out
 
 
 def persist_payload(run_dir: Path, tables: Sequence[str], k: int) -> Dict[str, Any]:
@@ -892,15 +930,30 @@ def persist_payload(run_dir: Path, tables: Sequence[str], k: int) -> Dict[str, A
     for path in sorted((run_dir / "clusters").glob("*.clusters.json")):
         data = json.loads(path.read_text())
         level = data["level"]
-        cluster_docs.extend(sim.cluster_vertices(level, data["clusters"], model=model, run_id=run_id,
-                                                 method=data["method"], params=data["params"]))
+        cluster_docs.extend(sim.cluster_vertices(
+            level, data["clusters"], model=model, run_id=run_id, method=data["method"], params=data["params"],
+            extra=cluster_coverage_extra(run_dir) if level == "document" else None))
         with (run_dir / "clusters" / f"{level}.assignments.csv").open(encoding="utf-8", newline="") as fh:
             assignments = {r["id"]: int(r["cluster"]) for r in csv.DictReader(fh)}
         membership.extend(sim.cluster_membership_edges(level, assignments, run_id=run_id))
+
+    parameters = manifest.get("parameters") or {}
+    doc_threshold, fact_threshold = parameters.get("doc_threshold"), parameters.get("fact_threshold")
+    coverage = list(sim.coverage_documents(
+        read_csv(run_dir / "coverage" / "stylized_facts.csv"), read_csv(run_dir / "coverage" / "by_category.csv"),
+        run_id=run_id, model=model, doc_threshold=doc_threshold, fact_threshold=fact_threshold))
+    sf_cov = [c for c in coverage if c["level"] == "stylized_fact"]
+    without = sum(1 for c in sf_cov if not c["n_docs"])
     run_doc = {"_key": sim.safe_key(run_id), "run_id": run_id, "model": model,
                "created_at": manifest["created_at"], "git_commit": manifest.get("git_commit"),
-               "counts": manifest["counts"], "parameters": manifest["parameters"], "tables": list(tables), "k": k}
-    return {"run_id": run_id, "edges": edges, "clusters": cluster_docs, "membership": membership, "run": run_doc}
+               "counts": manifest["counts"], "parameters": manifest["parameters"], "tables": list(tables), "k": k,
+               "metric": "cosine", "doc_threshold": doc_threshold, "fact_threshold": fact_threshold,
+               "levels": sorted({c["level"] for c in cluster_docs}),
+               "coverage": ({"stylized_facts": len(sf_cov), "without_document_above_threshold": without,
+                             "share_without_document": round(without / len(sf_cov), 4)} if sf_cov else None),
+               "caveats": list(RUN_CAVEATS)}
+    return {"run_id": run_id, "edges": edges, "clusters": cluster_docs, "membership": membership,
+            "coverage": coverage, "run": run_doc}
 
 
 def import_batches(collection, docs: Iterable[Dict[str, Any]]) -> int:
@@ -942,6 +995,8 @@ def cmd_persist(args, db=None) -> int:
         (MEMBERSHIP_COLLECTION, True, len(payload["membership"])),
         (RUNS_COLLECTION, False, 1),
     ]
+    if payload["coverage"]:      # a run built without the coverage step has no table to store
+        plan.insert(3, (COVERAGE_COLLECTION, False, len(payload["coverage"])))
     print(f"Run {payload['run_id']} from {run_dir}; tables {', '.join(args.tables)}; k <= {args.k}")
     for name, edge, n in plan:
         state = "exists" if db.has_collection(name) else "missing (would be created)"
@@ -964,6 +1019,7 @@ def cmd_persist(args, db=None) -> int:
         manifest = require_recent_backup(f"arango:{db_name}", max_age_hours=args.backup_max_age_hours)
         print(f"Backup check passed: {manifest['_path']}")
 
+    started = time.time()
     for name, edge, _ in plan:
         if not db.has_collection(name):
             db.create_collection(name, edge=edge)
@@ -973,12 +1029,20 @@ def cmd_persist(args, db=None) -> int:
     print(f"{EDGE_COLLECTION}: wrote {import_batches(db.collection(EDGE_COLLECTION), payload['edges']()):,}")
     print(f"{CLUSTER_COLLECTION}: wrote {import_batches(db.collection(CLUSTER_COLLECTION), payload['clusters']):,}")
     print(f"{MEMBERSHIP_COLLECTION}: wrote {import_batches(db.collection(MEMBERSHIP_COLLECTION), payload['membership']):,}")
+    if payload["coverage"]:
+        print(f"{COVERAGE_COLLECTION}: wrote {import_batches(db.collection(COVERAGE_COLLECTION), payload['coverage']):,}")
+    # The run record goes last: readers take the newest record as "the current
+    # run", so it must not exist before the data it describes.
+    payload["run"]["persisted_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     print(f"{RUNS_COLLECTION}: wrote {import_batches(db.collection(RUNS_COLLECTION), [payload['run']]):,}")
     if args.prune_other_runs:
-        for name in (EDGE_COLLECTION, CLUSTER_COLLECTION, MEMBERSHIP_COLLECTION):
+        for name in (EDGE_COLLECTION, CLUSTER_COLLECTION, MEMBERSHIP_COLLECTION, COVERAGE_COLLECTION):
+            if not db.has_collection(name):
+                continue
             cursor = db.aql.execute("FOR x IN @@c FILTER x.run_id != @run REMOVE x IN @@c COLLECT WITH COUNT INTO n RETURN n",
                                     bind_vars={"@c": name, "run": payload["run_id"]})
             print(f"{name}: removed {next(iter(cursor), 0):,} documents of other runs")
+    print(f"Persisted in {time.time() - started:.1f} s")
     return 0
 
 

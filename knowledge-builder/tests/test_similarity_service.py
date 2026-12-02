@@ -477,6 +477,61 @@ def test_persist_apply_on_scratch_writes_run_keyed_documents(tmp_path):
     assert len(db.collections["similar_to"].docs) == 18 * 2 + 2 * 2
 
 
+def test_cluster_titles_are_derived_from_the_keyword_label():
+    assert sim.cluster_title(["effects", "toxicity", "exposure", "risk", "assessment"], 0) == \
+        "Effects, toxicity, exposure, risk"
+    # a term contained in a longer one is dropped; so is an author-name particle
+    assert sim.cluster_title(["reproduction", "life", "life history", "van", "size"], 1) == \
+        "Reproduction, life history, size"
+    assert sim.cluster_title(["growth", "growth"], 2) == "Growth"
+    assert sim.cluster_title([], 3) == "Cluster 3" and sim.cluster_title(["van", " "], 4) == "Cluster 4"
+    vertex = next(sim.cluster_vertices(
+        "document", [{"cluster": 2, "size": 5, "label": ["fish", "marine"], "nearest_cluster": 1,
+                      "central_members": [{"id": "d1", "title": "T1"}, {"id": "d2"}]}],
+        model="m", run_id="r", method="louvain", params={}, extra={2: {"n_sf_best_document_here": 7}}))
+    assert vertex["title"] == "Fish, marine" and vertex["central_members"] == ["d1", "d2"]
+    assert vertex["central_titles"] == ["T1", ""] and vertex["nearest_cluster"] == 1
+    assert vertex["n_sf_best_document_here"] == 7
+
+
+def test_coverage_documents_type_csv_values_and_key_by_run():
+    sf_rows = [{"sf_id": "s1", "sf_number": "12", "category": "c", "statement": "S", "n_docs": "0",
+                "best_doc_sim": "0.4567", "best_doc_id": "d9", "top_docs_mean_sim": "nan", "n_similar_facts": "3",
+                "n_fact_docs": "2", "n_support": "1", "n_oppose": "0", "weakness_rank": "1", "best_doc_title": "T"}]
+    cat_rows = [{"category": "c", "n_sf": "1", "mean_n_docs": "0.0", "median_n_docs": "0.0",
+                 "share_sf_without_docs": "1.0", "total_support": "1"}]
+    docs = list(sim.coverage_documents(sf_rows, cat_rows, run_id="r1", model="m", doc_threshold=0.7,
+                                       fact_threshold=0.5))
+    sf, cat = docs
+    assert sf["level"] == "stylized_fact" and sf["sf_number"] == 12 and sf["n_docs"] == 0 and sf["n_similar_facts"] == 3
+    assert sf["best_doc_sim"] == pytest.approx(0.4567) and sf["top_docs_mean_sim"] is None      # NaN is not JSON
+    assert sf["doc_threshold"] == 0.7 and sf["run_id"] == "r1" and sf["best_doc_title"] == "T"
+    assert cat["level"] == "category" and cat["n_sf"] == 1 and cat["share_sf_without_docs"] == 1.0
+    assert cat["total_support"] == 1 and cat["_key"] != sf["_key"]
+    other = list(sim.coverage_documents(sf_rows, cat_rows, run_id="r2", model="m", doc_threshold=0.7,
+                                        fact_threshold=0.5))
+    assert {d["_key"] for d in other}.isdisjoint({d["_key"] for d in docs})
+
+
+def test_persist_stores_the_coverage_table_when_the_run_has_one(tmp_path):
+    make_run(tmp_path)
+    (tmp_path / "coverage").mkdir()
+    (tmp_path / "coverage" / "stylized_facts.csv").write_text(
+        "sf_id,sf_number,category,statement,n_docs,best_doc_sim,best_doc_id,weakness_rank\n"
+        "sf0,1,c,S0,0,0.41,doc3,1\nsf1,2,c,S1,4,0.93,doc7,2\n")
+    (tmp_path / "coverage" / "by_category.csv").write_text("category,n_sf,share_sf_without_docs\nc,2,0.5\n")
+    script, db = load_script(), FakeDB()
+    assert script.cmd_persist(persist_args(tmp_path, apply=True), db=db) == 0
+    assert db.created == [("similar_to", True), ("clusters", False), ("in_cluster", True),
+                          ("similarity_coverage", False), ("similarity_runs", False)]
+    assert len(db.collections["similarity_coverage"].docs) == 3
+    run = db.collections["similarity_runs"].docs["run-1"]
+    assert run["coverage"] == {"stylized_facts": 2, "without_document_above_threshold": 1,
+                               "share_without_document": 0.5}
+    assert run["caveats"] and run["persisted_at"]
+    assert all(c["title"] == "W" for c in db.collections["clusters"].docs.values())
+
+
 def test_document_text_sources():
     script = load_script()
     assert script.document_text({"title": "T", "abstract": "A"}) == ("T. A", "title+abstract")
