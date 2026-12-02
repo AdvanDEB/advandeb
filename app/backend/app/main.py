@@ -50,6 +50,7 @@ from app.api.routes.kb import filesystem as kb_fs
 from app.api.routes.kb import kg_builder as kb_kg
 from app.api.routes.kb import documents as kb_documents
 from app.api.routes.kb import facts as kb_facts
+from app.api.routes.kb import similarity as kb_similarity
 from app.tdeb.service import ensure_tdeb_indexes
 from advandeb_kb.services.graph_rebuild_queue import graph_rebuild_queue
 from app.kb.watchdog import batch_watchdog
@@ -196,6 +197,7 @@ app.include_router(kb_kg.router,          prefix="/api/kb/kg",        tags=["kb"
 app.include_router(kb_documents.router,          prefix="/api/kb/documents",      tags=["kb"])
 app.include_router(kb_facts.stylized_router,     prefix="/api/kb/stylized-facts", tags=["kb"])
 app.include_router(kb_facts.facts_router,        prefix="/api/kb/facts",          tags=["kb"])
+app.include_router(kb_similarity.router,         prefix="/api/kb/similarity",     tags=["kb"])
 app.include_router(csp_report_router, prefix="/api")
 
 

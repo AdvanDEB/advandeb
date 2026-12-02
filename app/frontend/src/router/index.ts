@@ -62,6 +62,14 @@ const router = createRouter({
       meta: { title: 'Facts', requiresAuth: true }
     },
     {
+      // Related sources, clusters and coverage gaps (/api/kb/similarity): for
+      // every member, like the corpus and the facts it points at.
+      path: '/related',
+      name: 'similarity',
+      component: () => import('@/views/SimilarityView.vue'),
+      meta: { title: 'Related sources', requiresAuth: true }
+    },
+    {
       path: '/chat',
       name: 'chat',
       component: () => import('@/views/ChatView.vue'),

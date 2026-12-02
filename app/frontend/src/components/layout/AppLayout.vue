@@ -127,6 +127,7 @@ const baseLinks = [
   { path: '/chat',       icon: '💬', label: 'Chat' },
   { path: '/documents',  icon: '📄', label: 'Documents' },
   { path: '/facts',      icon: '🔬', label: 'Facts' },
+  { path: '/related',    icon: '🔗', label: 'Related' },
   { path: '/documentation', icon: '?', label: 'Docs' },
   { path: '/models',     icon: '📐', label: 'Models' },
   { path: '/settings/llm-keys', icon: '🔑', label: 'LLM Keys' },
@@ -157,7 +158,7 @@ const navLinks = computed(() => {
   }
 
   const links = [...baseLinks]
-  if (canSeeWorkshop(authStore.user)) links.splice(5, 0, workshopLink) // after Docs
+  if (canSeeWorkshop(authStore.user)) links.splice(6, 0, workshopLink) // after Docs
   // Elicitation is capability-gated: the DEB experts who provide the judgments
   // hold knowledge_explorator only, so the link follows the capability rather
   // than the role. Showing it to everyone would mean a 403 on click.
