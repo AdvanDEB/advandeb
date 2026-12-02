@@ -47,6 +47,13 @@ from app.clients.mcp_client import MCPClient
 from app.core.database import get_database
 from app.services.llm_key_service import LLMKeyService
 from app.services.provenance_service import ProvenanceService
+# find_related_sources / find_coverage_gaps: defined, executed and rendered in
+# their own module; they join the tool list per turn, only while a similarity
+# run is persisted.
+from app.services.similarity_chat_tools import (
+    SIMILARITY_TOOL_NAMES, available_similarity_tools, execute_similarity_tool,
+    similarity_tool_result_to_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1418,6 +1425,9 @@ class ByokChatService:
             new_entries = registry.add_platform_docs(docs)
             return {"docs": docs, "count": len(docs), "_new_entries": new_entries}
 
+        if tool_name in SIMILARITY_TOOL_NAMES:
+            return await execute_similarity_tool(tool_name, tool_input)
+
         # ── Analytics tools (ANALYTICAL tier) ────────────────────────────────
         if tool_name in (
             "graph_stats", "analyze_sf_support", "explore_graph_node", "find_taxa_connections",
@@ -1524,6 +1534,9 @@ class ByokChatService:
         than renumbering from 1 — those markers are the ones
         ``EvidenceRegistry.extract_citations`` can actually resolve later.
         """
+        if tool_name in SIMILARITY_TOOL_NAMES:
+            return similarity_tool_result_to_text(tool_name, result)
+
         if tool_name == "search_knowledge_base":
             chunks = result.get("chunks", [])
             if not chunks:
@@ -1821,7 +1834,7 @@ class ByokChatService:
         )
 
         full_text = ""
-        active_tools = _CHAT_TOOLS + (extra_tools or [])
+        active_tools = _CHAT_TOOLS + await available_similarity_tools() + (extra_tools or [])
 
         for step in range(effective_steps):
             try:

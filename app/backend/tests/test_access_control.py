@@ -89,6 +89,8 @@ ENDPOINTS = [
     ("/api/kb/documents", "GET", "/api/kb/documents/", "member", 200, "header"),
     ("/api/kb/stylized-facts", "GET", "/api/kb/stylized-facts/", "member", 200, "header"),
     ("/api/kb/facts", "GET", "/api/kb/facts/", "member", 200, "header"),
+    ("/api/kb/similarity", "GET", "/api/kb/similarity/status", "member", 200, "header"),
+    ("/api/kb/similarity", "GET", "/api/kb/similarity/coverage/gaps", "member", 200, "header"),
     ("/api/info", "GET", "/api/info", "public", 200, "header"),
     ("/api/health", "GET", "/api/health", "public", 200, "header"),
     ("/api/csp-report", "POST", "/api/csp-report", "public", 204, "header"),

@@ -98,6 +98,15 @@ class Settings(BaseSettings):
     ARANGO_DB_NAME: str = "advandeb_kb"
     ARANGO_USERNAME: str = "root"
     ARANGO_PASSWORD: str = ""
+
+    # Similarity layer (related sources, clusters, coverage gaps), read by
+    # app/services/kb_similarity_service.py. The collections are written offline
+    # by knowledge-builder/scripts/build_similarity_index.py persist.
+    # SIMILARITY_ARANGO_DB_NAME: the database holding them; empty = ARANGO_DB_NAME.
+    # SIMILARITY_RUN_DIR: the run directory with the vectors of the persisted
+    # run; only free-text similarity search needs it, and it is off when empty.
+    SIMILARITY_ARANGO_DB_NAME: str = ""
+    SIMILARITY_RUN_DIR: str = ""
     
     # MCP Server
     MCP_SERVER_URL: str = "http://localhost:8080"
