@@ -6,6 +6,13 @@ Tools exposed via MCP:
     hybrid_search        — vector + keyword + RRF
     find_similar_chunks  — find chunks similar to a given chunk
     embed_query          — return the embedding vector for a query string
+  only with RETRIEVAL_HIERARCHICAL=true and a loadable index (default: off):
+    search_within        — best passages inside one document or one section
+    document_outline     — the sections of a document
+
+With the hierarchy on, hybrid_search fuses the flat result with the
+cluster > document > section > chunk index (HierarchicalRetrievalService) and
+every library hit names its section (metadata.section_title, .citation).
 
 Run as standalone process:
     python -m advandeb_kb.agents.retrieval_agent
@@ -33,6 +40,10 @@ from advandeb_kb.database.arango_client import ArangoDatabase
 from advandeb_kb.services.cache_service import CacheService
 from advandeb_kb.services.chromadb_service import ChromaDBService
 from advandeb_kb.services.embedding_service import EmbeddingService
+from advandeb_kb.services.hierarchical_retrieval_service import (
+    HierarchicalRetrievalService,
+    load_index_from_settings,
+)
 from advandeb_kb.services.hybrid_retrieval_service import DOMAINS, HybridRetrievalService
 
 logger = logging.getLogger(__name__)
@@ -64,6 +75,7 @@ class RetrievalAgent(BaseAgent):
         self._embedding_svc: Optional[EmbeddingService] = None
         self._chroma_svc: Optional[ChromaDBService] = None
         self._retrieval_svc: Optional[HybridRetrievalService] = None
+        self._hier_svc: Optional[HierarchicalRetrievalService] = None
         self._mongo_client: Optional[MongoClient] = None
         self._arango: Optional[ArangoDatabase] = None
 
@@ -107,11 +119,30 @@ class RetrievalAgent(BaseAgent):
             mongo_db=mongo_db,
         )
 
+        self._hier_svc = self._load_hierarchy()
+
         logger.info(
-            "RetrievalAgent initialized — model=%s chromadb_count=%d",
+            "RetrievalAgent initialized — model=%s chromadb_count=%d hierarchical=%s",
             self._embedding_svc.model_name,
             self._chroma_svc.count(),
+            f"{self._hier_svc.mode} (diversify={self._hier_svc.diversify})" if self._hier_svc else "off",
         )
+
+    def _load_hierarchy(self) -> Optional[HierarchicalRetrievalService]:
+        """The hierarchical service when RETRIEVAL_HIERARCHICAL is on and its index loads; else None (flat)."""
+        index = load_index_from_settings()
+        if index is None:
+            return None
+        try:
+            return HierarchicalRetrievalService(
+                self._retrieval_svc,
+                index,
+                mode=settings.RETRIEVAL_HIERARCHY_MODE,
+                diversify=settings.RETRIEVAL_HIERARCHY_DIVERSIFY,
+            )
+        except ValueError as exc:
+            logger.warning("RetrievalAgent: hierarchical retrieval disabled: %s", exc)
+            return None
 
     def register_tools(self) -> None:
         self.server.register_tool(
@@ -149,6 +180,37 @@ class RetrievalAgent(BaseAgent):
                 "required": ["query"],
             },
         )
+        if self._hier_svc is not None:
+            self.server.register_tool(
+                name="search_within",
+                handler=self._search_within,
+                description=(
+                    "Search inside ONE document or ONE section of the full-text library: "
+                    "the passages of that scope most similar to the query. Give document_id "
+                    "(from a previous hit) or section_key (metadata.section_key of a hit, or "
+                    "from document_outline)."
+                ),
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "Natural language search query"},
+                        "document_id": {"type": "string", "description": "Document to search in"},
+                        "section_key": {"type": "string", "description": "Section to search in"},
+                        "top_k": {"type": "integer", "default": 10},
+                    },
+                    "required": ["query"],
+                },
+            )
+            self.server.register_tool(
+                name="document_outline",
+                handler=self._document_outline,
+                description="List the sections (title, kind, number of chunks) of a full-text library document.",
+                input_schema={
+                    "type": "object",
+                    "properties": {"document_id": {"type": "string"}},
+                    "required": ["document_id"],
+                },
+            )
         self.server.register_tool(
             name="find_similar_chunks",
             handler=self._find_similar_chunks,
@@ -206,8 +268,9 @@ class RetrievalAgent(BaseAgent):
         domain_filter: Optional[str] = None,
         use_reranking: bool = False,
     ) -> dict:
+        svc = self._hier_svc or self._retrieval_svc
         try:
-            results = await self._retrieval_svc.retrieve(
+            results = await svc.retrieve(
                 query=query,
                 top_k=top_k,
                 domain_filter=domain_filter,
@@ -215,12 +278,41 @@ class RetrievalAgent(BaseAgent):
             )
         except ValueError as exc:
             return {"query": query, "error": str(exc), "count": 0, "chunks": []}
-        return {
+        out = {
             "query": query,
             "count": len(results),
             "chunks": [r.to_dict() for r in results],
             "reranked": use_reranking,
         }
+        if self._hier_svc is not None:
+            out["hierarchical"] = self._hier_svc.mode
+        return out
+
+    async def _search_within(
+        self,
+        query: str,
+        document_id: Optional[str] = None,
+        section_key: Optional[str] = None,
+        top_k: int = 10,
+    ) -> dict:
+        scope = {"document_id": document_id, "section_key": section_key}
+        if self._hier_svc is None:
+            return {"query": query, **scope, "error": "hierarchical retrieval is not enabled", "count": 0, "chunks": []}
+        try:
+            results = await self._hier_svc.search_within(
+                query, document_id=document_id, section_key=section_key, top_k=top_k)
+        except (KeyError, ValueError) as exc:
+            return {"query": query, **scope, "error": str(exc.args[0] if exc.args else exc), "count": 0, "chunks": []}
+        return {"query": query, **scope, "count": len(results), "chunks": [r.to_dict() for r in results]}
+
+    async def _document_outline(self, document_id: str) -> dict:
+        if self._hier_svc is None:
+            return {"document_id": document_id, "error": "hierarchical retrieval is not enabled", "sections": []}
+        try:
+            sections = self._hier_svc.outline(document_id)
+        except KeyError as exc:
+            return {"document_id": document_id, "error": str(exc.args[0]), "sections": []}
+        return {"document_id": document_id, "count": len(sections), "sections": sections}
 
     async def _find_similar_chunks(
         self, chunk_id: str, top_k: int = 5

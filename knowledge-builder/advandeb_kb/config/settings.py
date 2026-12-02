@@ -110,6 +110,21 @@ class Settings:
     RERANK_TIMEOUT: float = float(getenv("RERANK_TIMEOUT", "30"))
 
     # ------------------------------------------------------------------
+    # Hierarchical retrieval (HierarchicalRetrievalService)
+    # ------------------------------------------------------------------
+    # Off by default. When on, the RetrievalAgent's hybrid_search fuses the
+    # flat result with the cluster > document > section > chunk index in
+    # RETRIEVAL_HIERARCHY_DIR (a build of scripts/build_hierarchical_index.py)
+    # and offers the search_within / document_outline tools. If the index
+    # cannot be loaded the agent logs it and stays flat.
+    RETRIEVAL_HIERARCHICAL: bool = getenv_bool("RETRIEVAL_HIERARCHICAL", False)
+    RETRIEVAL_HIERARCHY_DIR: str = getenv("RETRIEVAL_HIERARCHY_DIR", "")
+    # section_boost | hier_rrf | doc_first | topdown | flat (eval/README.md).
+    RETRIEVAL_HIERARCHY_MODE: str = getenv("RETRIEVAL_HIERARCHY_MODE", "section_boost")
+    # One passage per document per round in the returned list.
+    RETRIEVAL_HIERARCHY_DIVERSIFY: bool = getenv_bool("RETRIEVAL_HIERARCHY_DIVERSIFY", True)
+
+    # ------------------------------------------------------------------
     # Fact extraction (app/backend/app/kb/pipeline.py::_extract_facts)
     # ------------------------------------------------------------------
     # Ollama loads a model with a 4096-token context (2048 per slot with
