@@ -144,8 +144,9 @@ def _doc_line(d: Dict[str, Any]) -> str:
 
 
 def _gap_line(r: Dict[str, Any]) -> str:
-    best = r.get("best_doc_sim")
+    best, near = r.get("best_doc_sim"), r.get("topic_similarity")
     parts = [
+        f"closeness to the topic: {near:.2f}" if isinstance(near, (int, float)) else None,
         f"documents above threshold: {r.get('n_docs', 0)}",
         f"best document similarity: {best:.2f}" if isinstance(best, (int, float)) else None,
         f"similar extracted facts: {r.get('n_similar_facts', 0)}",
