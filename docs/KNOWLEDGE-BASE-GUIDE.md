@@ -1,15 +1,25 @@
 # Knowledge base guide: use, maintenance, upgrade
 
 This guide is for researchers who use the AdvanDEB knowledge base and for the
-person who maintains it. It covers the multi-level index, the similarity
-layer, how retrieval quality is measured, and what to run after the corpus
-changes. Figures are from the production system on 2026-12-02.
+person who maintains it. Sections 1–5 cover use: what the knowledge base
+holds, how to talk to the assistant, how to work with the Related page and how
+to read the numbers. Sections 6–9 are for maintenance: what to run after the
+corpus changes, how to check that the system works, what to do when it does
+not, and how to upgrade it. Figures are from the production system on
+2026-12-02.
 
 ## 1. What the knowledge base holds
 
+The knowledge base has two parts. The first is the **curated library**: full
+texts of papers on DEB theory chosen by the project team. The second is a
+large set of abstracts imported from an external bibliographic catalogue.
+**Facts** (single statements from one paper) were extracted from the texts,
+and the project keeps a catalogue of **stylized facts**: general, repeatedly
+confirmed regularities that models should explain.
+
 | Layer | Store | Size |
 |---|---|---|
-| Curated full-text library (DEB literature) | ArangoDB `documents` (`source_type == "pdf_local"`) | 1,253 documents, 1,218 with text |
+| Curated full-text library | ArangoDB `documents` (`source_type == "pdf_local"`) | 1,253 documents, 1,218 with text |
 | Passages (chunks) | ArangoDB `chunks` | 2,455,719, of which 254,806 belong to the library |
 | Passage vectors | ChromaDB, model `all-MiniLM-L6-v2` (384 dimensions) | 2,455,719 |
 | Facts and stylized facts | ArangoDB `facts`, `stylized_facts` | 88,874 and 1,236 |
@@ -18,46 +28,209 @@ changes. Figures are from the production system on 2026-12-02.
 | Similarity links | ArangoDB `similar_to` | 61,440 |
 | Coverage table | ArangoDB `similarity_coverage` | 1,236 stylized facts, 13 categories |
 
+Terms used throughout:
+
+- A **passage** (chunk) is a short piece of a paper's text, a few sentences
+  long. It is the unit of search: the assistant retrieves passages, not whole
+  papers.
+- A **section** is the part of a paper under one heading (Introduction,
+  Methods, Discussion…).
+- A **cluster** is a group of mutually similar papers or stylized facts.
+- **Similarity** is a number between 0 and 1 that says how close two texts
+  are in topic and wording.
+
+The library is indexed on four levels: cluster › document › section › chunk.
 The multi-level index covers the curated library only. Abstracts and other
-passages are still searched, through the flat search described below.
+passages are still searched, through the flat search described in section 4.
 
-## 2. Using it
+## 2. Talking to the assistant
 
-### 2.1 Chat
+### 2.1 Asking a question
 
-Ask in plain language. The assistant searches the knowledge base and cites
-its sources. Since 2026-12-02:
+1. Sign in at <https://advandeb.com> and open Chat in the sidebar.
+2. Type the question in plain language. The literature is in English, so
+   technical terms are best given in English ("maintenance", "reserve
+   mobilisation", "kappa rule").
+3. The assistant searches the knowledge base; the language model writes the
+   answer from the passages found and cites them as sources.
 
-- Every passage from the library is cited as **paper › section**, for
-  example "Resource allocation to reproduction in animals (2014) ›
-  DISCUSSION".
-- The first results come from different papers (one passage per paper per
-  round), so one long paper no longer fills the list.
-- The assistant can look inside one paper or one section
-  (`search_within`) and list the sections of a paper (`document_outline`).
-  Ask for it directly: "search only in the Methods of that paper", "show
-  the outline of Kooijman 2000".
-- Two further tools answer questions about the collection itself:
-  `find_related_sources` ("which papers are closest to this one / to this
-  topic / to stylized fact 12?") and `find_coverage_gaps` ("what is weakly
-  covered about starvation?").
+A specific question works better than a general one. "How does temperature
+affect maintenance rate in fish?" yields better sources than "Tell me about
+temperature", because search looks for passages similar to the question
+itself.
 
-### 2.2 The Related page
+### 2.2 Reading the sources in an answer
 
-`/related` in the web app (sidebar: **Related**) has three tabs.
+The assistant cites sources by number in square brackets, for example
+"[15, 20]", and lists the sources it used at the end of the answer. A source
+badge with the paper title is shown with the answer; hovering over it shows
+the authors, the year and the beginning of the passage the statement was
+taken from.
 
-- **Clusters** — groups of related papers and of related stylized facts,
-  with their members.
-- **Related sources** — for a paper or a topic: the closest papers with
-  similarity scores, and the nearest stylized facts.
-- **Coverage gaps** — stylized facts and categories for which the library
-  has no sufficiently similar paper, with the numbers behind each row.
+The first search results come from different papers: at most one passage per
+paper is taken per round, so one long paper no longer fills the list.
+Passages in sections that match the question are promoted, but the section
+name itself is not shown in the chat yet (section 9).
 
-### 2.3 How to read the numbers
+The answer is built from retrieved passages, but it is written by a language
+model. Check any statement that matters in the cited paper.
+
+### 2.3 Questions about the collection
+
+Two tools answer questions about the library rather than about the content of
+one paper. Asking in words is enough.
+
+| What you want | How to ask | Tool |
+|---|---|---|
+| Papers related to a given paper | "Which papers are closest to Sublethal toxicant effects with DEB theory?" | `find_related_sources` |
+| Papers on a topic | "Which papers in the library are closest to metabolic scaling?" | `find_related_sources` |
+| Papers near a stylized fact | "Which papers are closest to stylized fact 12?" | `find_related_sources` |
+| Weakly covered topics | "What is weakly covered about starvation?" | `find_coverage_gaps` |
+
+The Related page shows the same data in more detail.
+
+## 3. The Related page
+
+Open it with **Related** in the sidebar (address `/related`). The header shows
+how many documents and stylized facts are in the index and when it was
+computed. Below it is a collapsible note, **How to read these numbers**, and
+then three tabs: Clusters, Related sources and Coverage gaps.
+
+### 3.1 Clusters
+
+The tab shows groups of related papers or of related stylized facts. The
+selector on the left chooses what is grouped: **Documents** or **Stylized
+facts**.
+
+![The Clusters tab: document clusters with size, key terms and examples.](img/kb-guide/related-1-clusters.png)
+
+Each cluster card shows:
+
+- the cluster name, composed automatically from its most distinctive terms;
+- the number of members;
+- up to six key terms;
+- the two papers (or statements) closest to the centre, as examples.
+
+Clicking a card opens its member list below. **Filter members…** narrows the
+list by text, and the counter shows how many members match. The list is paged
+by 25. Each paper has a **Related sources** link, which opens the second tab
+with the papers related to that one.
+
+![Members of the selected cluster; the Related sources link leads to related papers.](img/kb-guide/related-2-cluster-members.png)
+
+Cluster names are generated from frequent distinctive terms, and some read
+awkwardly. The member list is the reliable description.
+
+### 3.2 Related sources
+
+The tab answers "which papers are closest to this one?". Type a paper title
+or describe a topic in the search box. Results come in two groups:
+
+- **Title matches** — papers whose title contains the text;
+- **Closest by topic** — papers closest in meaning to the description, with a
+  similarity score.
+
+![Finding a paper by title or by a description of the topic.](img/kb-guide/related-3-find.png)
+
+After a paper is chosen, a table lists the most similar papers:
+
+| Column | Meaning |
+|---|---|
+| # | rank, most similar first |
+| Document | title and reference; clicking the title shows the papers related to that paper |
+| Cluster | the paper's cluster; highlighted when it is the cluster of the starting paper |
+| Similarity | similarity to the starting paper, between 0 and 1 |
+
+Below the table is **Nearest stylized facts**: the stylized facts closest to
+the chosen paper, with their number (SF) and similarity.
+
+![The papers most similar to the chosen paper, and the nearest stylized facts.](img/kb-guide/related-4-related-sources.png)
+
+"This document is not in the similarity index" means the paper was added
+after the index was computed; see section 6.2.
+
+### 3.3 Coverage gaps
+
+The tab shows the stylized facts for which the library has no sufficiently
+similar paper. A summary line at the top says how many statements have no
+paper above the threshold; below it is a collapsible table, **Coverage by
+category**:
+
+| Column | Meaning |
+|---|---|
+| Category | stylized-fact category; clicking filters the list to it |
+| Stylized facts | number of statements in the category |
+| Without a document | share of statements with no paper above the threshold |
+| Median similar facts | median number of similar extracted facts per statement |
+| sf_support edges | number of support edges in the knowledge graph |
+
+The list can be narrowed in three ways: by text search, by category, and by
+how weak the coverage is:
+
+- **No document above threshold** — only statements with no paper above the
+  threshold;
+- **At most 2 documents** — statements with at most two papers above it;
+- **All stylized facts, weakest first** — every statement, weakest first.
+
+![The Coverage gaps tab: weakly covered stylized facts with their numbers.](img/kb-guide/related-5-coverage-gaps.png)
+
+Columns of the list:
+
+| Column | Meaning |
+|---|---|
+| SF | number of the stylized fact |
+| Statement | text of the statement and its category; clicking opens the detail |
+| Documents | library papers with a passage at or above similarity 0.695 |
+| Closest document | similarity of the best passage of the closest paper, and its title |
+| Similar facts | extracted facts at or above similarity 0.53 |
+| Support edges | support edges in the knowledge graph |
+
+Clicking a statement opens its detail: **Closest documents** (with a link to
+their related papers) and **Closest extracted facts** (with the paper each
+comes from).
+
+![Detail of one statement: closest papers and closest extracted facts.](img/kb-guide/related-6-gap-detail.png)
+
+### 3.4 Typical uses
+
+| Task | Steps |
+|---|---|
+| Find literature related to a paper I am reading | Related sources → type the title → read the table; click a title to continue from that paper |
+| Find papers on a topic without knowing a title | Related sources → describe the topic → Closest by topic |
+| Get an overview of the library by topic | Clusters → Documents → open a cluster and page through its members |
+| Check whether a statement is covered by literature | Coverage gaps → search the statement → open the detail |
+| Find what is worth adding to the library | Coverage gaps → No document above threshold → pick a category → check the literature outside the library |
+
+## 4. How search works
+
+1. **Flat hybrid search** over all passages: vector search (ChromaDB), which
+   searches by meaning, and keyword search (BM25 over the ArangoSearch view
+   `chunks_text_search`), fused by reciprocal rank at passage level.
+2. **Hierarchy** (library only): the query is also compared with section
+   vectors; passages in well-matching sections are promoted
+   (`section_boost`), and results are diversified to one passage per paper.
+3. If the hierarchy index cannot be loaded, search stays flat and the agent
+   logs the reason.
+
+The retrieval service also returns "paper › section" with every library
+passage and offers two further tools: `search_within` (search inside one
+paper or one section) and `document_outline` (the sections of a paper). The
+chat interface does not use them yet.
+
+A section vector is the normalised mean of its passage vectors; document
+vectors combine title and abstract with the mean of the passages; clusters
+come from a Louvain partition of the document nearest-neighbour graph.
+
+## 5. Reading the numbers
+
+### 5.1 Similarity and coverage
 
 - **Similarity** is the cosine between embedding vectors. It measures
   closeness of topic and wording. It is not a measure of agreement and not a
-  judgement of quality.
+  judgement of quality: a paper that disputes a statement can be as similar
+  to it as one that supports it.
+- For orientation: a randomly chosen pair of library papers has a mean
+  similarity of 0.49, and a pair in which one paper cites the other 0.69.
 - **Weakly covered** means: no library paper has a passage above the
   calibrated similarity threshold (0.695) for that stylized fact. It is a
   pointer for a literature check, not proof that literature is missing. In
@@ -65,33 +238,20 @@ its sources. Since 2026-12-02:
 - Two measures appear side by side: the "closest papers" list compares a
   stylized fact with whole-paper vectors, the coverage column with the best
   passage of each paper. The values differ for the same pair.
-- **Cluster names** are generated from frequent distinctive terms. Some read
-  awkwardly; the member list is the reliable description.
 - **Section titles** come from headings found in the PDF text. 83% of
   library documents were split by their own headings; the rest were split
-  partly or entirely by length, and such sections carry generic titles.
+  partly or entirely by length.
 
-## 3. How search works
+### 5.2 Measured search quality
 
-1. **Flat hybrid search** over all passages: vector search (ChromaDB) and
-   keyword search (BM25 over the ArangoSearch view `chunks_text_search`),
-   fused by reciprocal rank at passage level.
-2. **Hierarchy** (library only): the query is also compared with section
-   vectors; passages in well-matching sections are promoted
-   (`section_boost`), and results are diversified to one passage per paper.
-3. If the hierarchy index cannot be loaded, search stays flat and the agent
-   logs the reason.
+Quality was measured on 59 queries built from stylized facts. Relevance was
+judged per paper by two independent language-model judges that must agree
+(`knowledge-builder/eval/README.md`). Relevance is pooled, so the figures
+compare configurations; they are not absolute recall.
 
-Levels of the index: cluster › document › section › chunk. A section vector
-is the normalised mean of its passage vectors; document vectors combine title
-and abstract with the mean of the passages; clusters come from a Louvain
-partition of the document nearest-neighbour graph.
-
-## 4. Measured quality
-
-Query set: 59 queries built from stylized facts, relevance judged per paper
-by two independent language-model judges that must agree (`knowledge-builder/eval/README.md`). Relevance is
-pooled, so the figures compare configurations; they are not absolute recall.
+R@k is the share of relevant papers found among the first k results. MRR is
+the mean reciprocal rank of the first relevant result: 1 means the first
+result is always relevant.
 
 | Configuration | R@5 | R@10 | R@20 | MRR |
 |---|---|---|---|---|
@@ -113,7 +273,7 @@ pooled, so the figures compare configurations; they are not absolute recall.
   than flat search (R@10 0.232) and is not used.
 - The hierarchy adds about 4 ms per query.
 
-## 5. Maintenance
+## 6. Maintenance
 
 All commands run on the server as the application user:
 
@@ -133,25 +293,37 @@ Rules that the scripts enforce, and that should not be worked around:
   `sudo systemctl start advandeb-stack advandeb`: stopping the agent stack
   also stops the web backend, and starting the stack does not bring it back.
 
-### 5.1 Backups
+When to run what:
+
+| Event | What to do |
+|---|---|
+| New papers were added to the library | procedure 6.2, then check 6.3 |
+| Before any change to the database | backup 6.1 |
+| After restarting the services | check 6.3 |
+| Corpus, chunker, model or fusion changed | re-measure 6.4 |
+| Hierarchical search causes a problem | switch it off, 6.5 |
+
+### 6.1 Backups
 
 ```bash
 $PY scripts/backup/advandeb_backup.py --profile daily --only arango:advandeb_kb --no-prune
 $PY scripts/backup/advandeb_backup.py --profile weekly      # includes the vector store
 ```
 
-Backups land in `~/backups/advandeb/`. The systemd timers in
-`scripts/systemd/` are not installed yet; until they are, run a backup by
-hand before any maintenance. Details and restore drill:
+The first command copies the knowledge base (about 6 minutes, about 3.3 GB).
+The second also copies the vector store. Backups land in
+`~/backups/advandeb/`, each in a directory named by its time. The systemd
+timers in `scripts/systemd/` are not installed yet; until they are, run a
+backup by hand before any maintenance. Details and restore drill:
 `scripts/backup/README.md`.
 
-### 5.2 After adding or re-chunking documents
+### 6.2 After adding or re-chunking documents
 
 New papers enter through the Knowledge Builder in the web app (setup:
 `knowledge-builder/INGESTION-SETUP.md`). The section, similarity and
 hierarchy layers are derived data and do not update themselves. Passages
-that are not in the index are still found by flat search; they simply carry
-no section citation and get no boost. To bring the layers up to date:
+that are not in the index are still found by flat search; they simply get
+no section boost. The layers are refreshed in four steps:
 
 ```bash
 RUN=$(date -u +%Y%m%dT%H%MZ)
@@ -177,6 +349,18 @@ $PY knowledge-builder/scripts/build_similarity_index.py persist \
     --run-dir data/kb-index/similarity-$RUN --production --apply --prune-other-runs
 ```
 
+What each step does:
+
+| Step | What it does | What it leaves |
+|---|---|---|
+| 1 | splits each paper's text into sections by its headings and assigns every passage to a section | section files and a `report.md` with the shares of each splitting method |
+| 2 | computes vectors of papers, passages, facts and stylized facts, nearest neighbours, clusters and the coverage table | vectors, neighbours, clusters and a `report.json` with quality indicators |
+| 3 | assembles the cluster › document › section › chunk index from steps 1 and 2 | the index directory that the retrieval service loads |
+| 4 | writes sections, clusters, similarity links and coverage to the database | the collections listed in section 1 |
+
+Steps 1–3 do not change the production database and can be repeated freely.
+Only step 4 writes to it, which is why it needs a fresh backup.
+
 Then point `RETRIEVAL_HIERARCHY_DIR` and `SIMILARITY_RUN_DIR` in
 `app/backend/.env` at the new directories and restart:
 
@@ -194,17 +378,28 @@ Notes:
 - Free-text search on the Related page works only while `SIMILARITY_RUN_DIR`
   holds the vectors of the run that is in the database.
 
-### 5.3 Checking that it works
+### 6.3 Checking that it works
 
 ```bash
 curl -s -o /dev/null -w "%{http_code}\n" https://advandeb.com/api/health
 grep "hierarchy index loaded\|RetrievalAgent initialized" logs/retrieval_agent.log | tail -2
 ```
 
-The second command should show the index counts and
-`hierarchical=section_boost (diversify=True)`.
+The first command should print `200`. The second should show the index counts
+and `hierarchical=section_boost (diversify=True)`, for example:
 
-### 5.4 Re-measuring quality
+```
+hierarchy index loaded from data/kb-index/hier-20261202-rechunked:
+  {'clusters': 7, 'documents': 1216, 'sections': 28436, 'chunks': 254806}
+RetrievalAgent initialized — model=all-MiniLM-L6-v2 chromadb_count=2455719
+  hierarchical=section_boost (diversify=True)
+```
+
+Finally open the Related page and ask the assistant one question: the page
+header should show the date of the new run, and the answer should cite its
+sources.
+
+### 6.4 Re-measuring quality
 
 Run after every change to the corpus, the chunker, the embedding model or the
 fusion. Use a copy of the vector store, never the live directory.
@@ -220,29 +415,46 @@ $PY scripts/eval_hierarchical_retrieval.py --chroma-dir /tmp/chroma_copy \
 ```
 
 Both scripts only read the production database. Compare with the table in
-section 4; a drop in R@10 outside the reported intervals is a regression.
+section 5.2; a drop in R@10 outside the reported intervals is a regression.
 
-### 5.5 Switching the hierarchy off
+### 6.5 Switching the hierarchy off
 
 Set `RETRIEVAL_HIERARCHICAL=false` in `app/backend/.env` and restart. Search
 returns to flat hybrid. The collections in ArangoDB can stay; flat search
 does not read them.
 
-## 6. Upgrading
+## 7. When something does not work
+
+| What you see | Likely cause | What to do |
+|---|---|---|
+| The Related page says "Not available yet" | the similarity index is not in the database | step 4 of 6.2 |
+| The Related page says "The similarity index could not be read." | the database or the web backend is unavailable | Try again; then check 6.3 |
+| The search box on Related sources offers title search only | `SIMILARITY_RUN_DIR` does not hold the vectors of the run in the database | correct the setting and restart |
+| "This document is not in the similarity index" | the paper was added after the index was built | procedure 6.2 |
+| The retrieval log says `hierarchical=flat` or has no line about a loaded index | the hierarchy index is not loaded | check `RETRIEVAL_HIERARCHY_DIR` and restart |
+| The site returns 502 after a restart | the web backend was not started after the agent stack was stopped | `sudo systemctl start advandeb-stack advandeb` |
+| A script refuses to write to the database | no backup from the last 26 hours | backup 6.1, then repeat |
+| Step 3 of 6.2 stops on non-unit vectors | step 2 ran on a GPU that returns zeros | repeat step 2 with `--device cuda:0` |
+
+## 8. Upgrading
 
 | Change | What it requires |
 |---|---|
-| New embedding model | Rebuild the vector store (`repair_corpus.py build-store`, about 2 h for the current corpus, then `swap` with services stopped), then all of 5.2, then 5.4. Vectors of different models cannot be mixed. |
+| New embedding model | Rebuild the vector store (`repair_corpus.py build-store`, about 2 h for the current corpus, then `swap` with services stopped), then all of 6.2, then 6.4. Vectors of different models cannot be mixed. |
 | New chunker or chunk size | `repair_corpus.py rechunk-library`, then as above. |
-| More clusters or another resolution | `build_similarity_index.py build --cluster-k … --cluster-resolution …`, then steps 3–4 of 5.2. |
-| Other retrieval mode | `RETRIEVAL_HIERARCHY_MODE` (`section_boost`, `hier_rrf`, `doc_first`, `topdown`, `flat`) and `RETRIEVAL_HIERARCHY_DIVERSIFY`; measure with 5.4 before keeping it. |
+| More clusters or another resolution | `build_similarity_index.py build --cluster-k … --cluster-resolution …`, then steps 3–4 of 6.2. |
+| Other retrieval mode | `RETRIEVAL_HIERARCHY_MODE` (`section_boost`, `hier_rrf`, `doc_first`, `topdown`, `flat`) and `RETRIEVAL_HIERARCHY_DIVERSIFY`; measure with 6.4 before keeping it. |
 | New evaluation queries | `eval_retrieval.py build-queries`; a second, independent query set is the most useful addition, because the current one has been used to choose the production configuration. |
 
 The full migration procedure for the vector store, with rollback, is in
 `knowledge-builder/scripts/RETRIEVAL-MIGRATION.md`.
 
-## 7. Known limits
+## 9. Known limits
 
+- **Sections are not visible in the chat.** Sections affect ranking, but the
+  assistant cites sources by number and paper title, without the section
+  name. `search_within` and `document_outline` exist in the retrieval
+  service but are not offered to the assistant in the chat.
 - **43 full-text PDFs have passages but no document record** (11,879
   passages), among them `Kooy2010.pdf`. They are found by flat search but
   have no sections, no similarity links and no cluster. Ten of the 133
