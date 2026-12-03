@@ -2,8 +2,8 @@
 
 This guide is for researchers who use the AdvanDEB knowledge base and for the
 person who maintains it. Sections 1–5 cover use: what the knowledge base
-holds, how to talk to the assistant, how to work with the Related page and how
-to read the numbers. Sections 6–9 are for maintenance: what to run after the
+holds, how to talk to the assistant, how to work with the Related page and the
+knowledge base browser, and how to read the numbers. Sections 6–9 are for maintenance: what to run after the
 corpus changes, how to check that the system works, what to do when it does
 not, and how to upgrade it. Figures are from the production system on
 2026-12-02.
@@ -200,6 +200,100 @@ comes from).
 | Get an overview of the library by topic | Clusters → Documents → open a cluster and page through its members |
 | Check whether a statement is covered by literature | Coverage gaps → search the statement → open the detail |
 | Find what is worth adding to the library | Coverage gaps → No document above threshold → pick a category → check the literature outside the library |
+
+### 3.5 The knowledge base browser (the Knowledge page)
+
+The **Knowledge** page (address `/kb`, Knowledge in the sidebar) shows the
+knowledge base itself: its graphs, its collections and the tools for adding
+and reviewing content. Its title is Knowledge Builder. It is visible to users
+who have the capability to work with the knowledge base. It has five tabs:
+
+| Tab | What it is for |
+|---|---|
+| Graph | interactive graphs of the knowledge base |
+| Ingestion | adding new papers (PDF) to the library |
+| Database | the collections in the database with their record counts |
+| KG Builder | linking papers to organisms (taxa) |
+| Suggestions | queues: what is waiting for a curator's review |
+
+The **Reset DB** button in the top right corner is shown to administrators
+only. It resets the database and is not used in normal work.
+
+**Graph.** In the left panel, **Filters › Graph** chooses which graph is
+shown. Each has its node count beside it.
+
+| Graph | What it shows | Size |
+|---|---|---|
+| `citation` | library papers and the citations between them, grouped into communities | 1.0k nodes, 8.5k edges |
+| `sf_support` | the evidence network: stylized facts, extracted facts and papers | 20.5k nodes, 49.4k edges |
+| `taxonomical` | the taxonomy tree of organisms, kingdom to species | 5.5k nodes, 5.5k edges |
+| `knowledge_graph` | the integrated graph: papers, abstracts, facts, stylized facts and taxa | 28.7k nodes, 63.9k edges |
+| `reproduction` | the reproduction sub-corpus, grouped into communities | 50.0k nodes |
+| `chatbot` | conversations with the assistant and the knowledge base items they cited | 17.5k nodes, 26.9k edges |
+| `physiological_process` | stylized facts and the taxa that exhibit them | 1.6k nodes, 9.6k edges |
+
+The rest of the left panel:
+
+- **Search node…** finds a node by its label.
+- **Groups** lists the node and edge types of the chosen graph, with counts.
+- **Display** sets node size, link width, and whether labels and particles
+  moving along the links are shown.
+- **Forces** (Repulsion, Link dist., Gravity) changes the layout.
+- **Stats** shows the number of nodes and edges and the graph density.
+- **Fit view** brings the whole graph back into view.
+
+The **i** button in the top right corner of the graph ("What am I looking
+at?") explains, for the chosen graph, how nodes are grouped, what their
+position means and what the link colours mean. In the evidence network green
+links support a stylized fact, red links oppose it, and blue links join a
+fact to the paper it was extracted from. The layout is chosen in the same
+place: **Auto**, **Computed** (stored) or **Force** (simulated in the
+browser).
+
+The **Table** button below the graph opens a table of nodes with the
+columns Type, Label, Deg (number of links), Sup and Opp (supporting and
+opposing links), Entity ID and Properties. The table can be narrowed by node
+type and searched by label. Clicking a row opens the **node inspector** on
+the right: for a paper it shows authors, year, DOI, journal, citation count,
+degree, processing status and abstract. The button with the circular arrow beside it reloads the
+graph data from the server.
+
+Communities in the citation graph come from citation links. Clusters on the
+Related page come from text similarity. They are two different partitions of
+the same library and need not coincide.
+
+**Ingestion.** New papers are added to the library here. Drop PDF files on
+**Drag & drop files here** or choose them with **Browse files**; the
+alternative is **File Explorer**, which offers folders on the server. **Start
+Ingestion** starts processing. The **Ingestion Batches** table on the right
+shows each batch with its progress, status and date. After new papers are
+added, run the procedure in section 6.2 so that they enter the sections,
+clusters and coverage.
+
+**Database.** Shows every collection of the knowledge base with its record
+count. Clicking a collection shows its first 20 records. The collections of
+the multi-level index and the similarity layer are listed here too:
+`sections`, `section_of`, `chunk_in_section`, `clusters`, `in_cluster`,
+`similar_to`, `similarity_coverage`, `hierarchy_runs` and `similarity_runs`.
+This is the quickest check that the index is in the database.
+
+**KG Builder.** Links papers to the organisms they study. **Link Documents
+(keyword)** scans paper titles for taxon names and creates suggested links.
+**Resolve automatically** settles the links that need no judgement, such as
+an exact match of a complete binomial. The rest is reviewed under **Review
+what's left**: links are loaded as a random sample or by confidence, and each
+is confirmed or rejected. The counters at the top show the total number of
+links and how many are suggested and confirmed.
+
+**Suggestions.** Shows what is waiting for a curator:
+
+- **Pipeline review queues** — machine-generated output awaiting review:
+  document–organism links, fact–stylized-fact links, extracted facts, and
+  documents judged off-domain;
+- **Document, Fact and Stylized Fact Suggestions** — submissions by users; a
+  suggested paper carries no PDF, so it has to be added under Ingestion;
+- **Expert evidence candidates** — papers that experts named while assessing
+  stylized facts.
 
 ## 4. How search works
 
