@@ -3,7 +3,7 @@
     <aside id="wiki-nav" class="wiki-nav" :class="{ open: navOpen }">
       <div class="nav-head">
         <div class="nav-title">
-          <router-link :to="{ name: 'wiki-home', params: { lang } }" class="brand">{{ ui.title }}</router-link>
+          <router-link :to="{ name: 'wiki-home', params: { workshop, lang } }" class="brand">{{ ui.title }}</router-link>
           <div class="lang" role="group" :aria-label="ui.language">
             <button
               v-for="l in WIKI_LANGS"
@@ -114,7 +114,7 @@
             <div class="stat"><b>{{ index?.notes.length ?? 0 }}</b><span>{{ ui.statNotes }}</span></div>
             <div class="stat"><b>{{ totals.links }}</b><span>{{ ui.statLinks }}</span></div>
             <div class="stat"><b>{{ totals.claims }}</b><span>{{ ui.statClaims }}</span></div>
-            <div class="stat"><b>{{ totals.sources }}</b><span>{{ ui.statSources }}</span></div>
+            <div v-if="totals.sources" class="stat"><b>{{ totals.sources }}</b><span>{{ ui.statSources }}</span></div>
           </div>
           <div class="claims">
             <b>{{ ui.claimsTitle }}</b>
@@ -136,7 +136,7 @@
         </template>
         <template v-else>
           <div class="crumbs">
-            <router-link :to="{ name: 'wiki-home', params: { lang } }">{{ ui.home }}</router-link>
+            <router-link :to="{ name: 'wiki-home', params: { workshop, lang } }">{{ ui.home }}</router-link>
             › {{ sectionLabel(note.section, lang) }}
           </div>
           <h1 class="title">{{ titleIn(note.title, lang) }}</h1>
@@ -146,7 +146,7 @@
               v-for="t in note.tags.filter(t => t !== 'advandeb')"
               :key="t"
               class="chip"
-              :to="{ name: 'wiki-tag', params: { lang, tag: t } }"
+              :to="{ name: 'wiki-tag', params: { workshop, lang, tag: t } }"
             >#{{ tagLabel(t, lang) }}</router-link>
             <span v-if="note.updated">{{ ui.updated }} {{ note.updated }}</span>
           </div>
@@ -192,8 +192,8 @@ import {
 } from '@/utils/wikiApi'
 import { highlight, renderWikiHtml } from '@/utils/wikiRender'
 import {
-  BADGE_ORDER, SECTION_COLOR, UI, WIKI_LANGS, badgeLabel, fold, rememberLang, sectionLabel,
-  tagLabel, titleIn, typeLabel,
+  BADGE_ORDER, SECTION_COLOR, WIKI_LANGS, WORKSHOP_KEYS, badgeLabel, fold, rememberLang, sectionLabel,
+  tagLabel, titleIn, typeLabel, uiFor, type WorkshopKey,
 } from '@/utils/wikiText'
 
 const HOME_NOTE = 'Početna'
@@ -204,8 +204,13 @@ const PINNED_SECTIONS = new Set(['home', 'hub'])
 const route = useRoute()
 const router = useRouter()
 
+// Which workshop wiki this is: the first segment of the path (router/index.ts).
+const workshop = computed<WorkshopKey>(() => {
+  const w = route.params.workshop
+  return WORKSHOP_KEYS.find(k => k === w) ?? '2026Workshop'
+})
 const lang = computed<WikiLang>(() => (route.params.lang === 'en' ? 'en' : 'hr'))
-const ui = computed(() => UI[lang.value])
+const ui = computed(() => uiFor(workshop.value, lang.value))
 const view = computed(() => {
   switch (route.name) {
     case 'wiki-note': return 'note'
@@ -236,7 +241,7 @@ const wide = ref(wideQuery?.matches ?? true)
 const onWide = (e: MediaQueryListEvent) => { wide.value = e.matches }
 
 function noteRoute(id: string) {
-  return { name: 'wiki-note', params: { lang: lang.value, id } }
+  return { name: 'wiki-note', params: { workshop: workshop.value, lang: lang.value, id } }
 }
 
 function describe(err: unknown): string {
@@ -297,12 +302,12 @@ interface Pin {
 const pins = computed(() => {
   const l = lang.value
   const list: Pin[] = [
-    { key: 'home', icon: '⌂', label: ui.value.home, to: { name: 'wiki-home', params: { lang: l } }, active: view.value === 'home' },
+    { key: 'home', icon: '⌂', label: ui.value.home, to: { name: 'wiki-home', params: { workshop: workshop.value, lang: l } }, active: view.value === 'home' },
   ]
   if (byId.value.has(HUB_NOTE)) {
     list.push({ key: 'hub', icon: '◎', label: ui.value.hub, to: noteRoute(HUB_NOTE), active: view.value === 'note' && noteId.value === HUB_NOTE })
   }
-  list.push({ key: 'graph', icon: '✱', label: ui.value.graph, to: { name: 'wiki-graph', params: { lang: l } }, active: view.value === 'graph' })
+  list.push({ key: 'graph', icon: '✱', label: ui.value.graph, to: { name: 'wiki-graph', params: { workshop: workshop.value, lang: l } }, active: view.value === 'graph' })
   if (byId.value.has(QUESTIONS_NOTE)) {
     list.push({ key: 'q', icon: '?', label: ui.value.questions, to: noteRoute(QUESTIONS_NOTE), active: view.value === 'note' && noteId.value === QUESTIONS_NOTE })
   }
@@ -346,25 +351,37 @@ const badgeFilterClasses = computed(() => {
 
 // --- loading ------------------------------------------------------------- //
 
+// Another workshop's wiki in the same view (the sidebar links straight from one
+// to the other): everything loaded so far belongs to the old one.
+let loadedFor: WorkshopKey | null = null
+
 async function load() {
   error.value = ''
   badgeFilter.value = new Set()
   loading.value = true
+  const ws = workshop.value
+  if (loadedFor !== ws) {
+    index.value = null
+    note.value = null
+    graph.value = null
+    hits.value = []
+    loadedFor = ws
+  }
   try {
-    index.value ??= await getWikiIndex()
+    index.value ??= await getWikiIndex(ws)
     if (view.value === 'note' || view.value === 'home') {
       const id = noteId.value
-      const n = await getWikiNote(id)
-      if (id === noteId.value) {
+      const n = await getWikiNote(ws, id)
+      if (id === noteId.value && ws === workshop.value) {
         note.value = n
         document.title = view.value === 'home' ? `${ui.value.title} · AdvanDEB` : `${titleIn(n.title, lang.value)} · Wiki · AdvanDEB`
         mainEl.value?.scrollTo({ top: 0 })
       }
     } else if (view.value === 'graph') {
-      graph.value ??= await getWikiGraph()
+      graph.value ??= await getWikiGraph(ws)
     } else if (view.value === 'search') {
       const q = String(route.query.q ?? '').trim()
-      hits.value = q ? await searchWiki(q, lang.value) : []
+      hits.value = q ? await searchWiki(ws, q, lang.value) : []
     }
   } catch (err) {
     note.value = null
@@ -374,7 +391,7 @@ async function load() {
   }
 }
 
-watch(() => [route.name, route.params.id, route.params.tag, route.query.q, lang.value], load, { immediate: true })
+watch(() => [workshop.value, route.name, route.params.id, route.params.tag, route.query.q, lang.value], load, { immediate: true })
 watch(lang, l => rememberLang(l), { immediate: true })
 watch(() => route.fullPath, () => { navOpen.value = false })
 
@@ -393,7 +410,7 @@ function runSearch() {
   clearTimeout(searchTimer)
   const q = query.value.trim()
   if (!q) return
-  const target = { name: 'wiki-search', params: { lang: lang.value }, query: { q } }
+  const target = { name: 'wiki-search', params: { workshop: workshop.value, lang: lang.value }, query: { q } }
   if (view.value === 'search') router.replace(target)
   else router.push(target)
 }

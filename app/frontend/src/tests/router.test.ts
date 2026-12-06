@@ -177,6 +177,43 @@ describe('router', () => {
     })
   })
 
+  describe('/2026OsijekWorkshop (the second wiki)', () => {
+    it('is the same wiki view, named by its own first segment', async () => {
+      signIn(attendee)
+      const note = await go('/2026OsijekWorkshop/hr/n/Slaba%20homeostaza')
+      expect(note.name).toBe('wiki-note')
+      expect(note.params).toMatchObject({ workshop: '2026OsijekWorkshop', lang: 'hr', id: 'Slaba homeostaza' })
+      expect((await go('/2026Workshop/hr/n/Slaba%20homeostaza')).params.workshop).toBe('2026Workshop')
+      expect((await go('/2026OsijekWorkshop/en/graph')).name).toBe('wiki-graph')
+    })
+
+    it('picks a language and keeps the workshop when the URL names none', async () => {
+      signIn(attendee)
+      localStorage.setItem('wiki.lang', 'en')
+      const route = await go('/2026OsijekWorkshop')
+      expect(route.name).toBe('wiki-home')
+      expect(route.path).toBe('/2026OsijekWorkshop/en')
+    })
+
+    it('opens with the one grant, and to nobody without it', async () => {
+      for (const u of [explorer, expert, curator]) {
+        signIn(u)
+        expect((await go('/2026OsijekWorkshop/en')).name).toBe('home')
+      }
+      signIn(externalAttendee)
+      expect((await go('/2026OsijekWorkshop/hr/n/Ribe')).name).toBe('wiki-note')
+      signIn(external)
+      expect((await go('/2026OsijekWorkshop/en')).name).toBe('elicitation')
+      signIn(admin)
+      expect((await go('/2026OsijekWorkshop/en')).name).toBe('wiki-home')
+    })
+
+    it('knows no other workshop', async () => {
+      signIn(admin)
+      expect((await go('/2027Workshop/en')).name).toBe('not-found')
+    })
+  })
+
   describe('role-gated sections', () => {
     it('keep /kb to curators and administrators', async () => {
       signIn(explorer)
@@ -219,12 +256,14 @@ describe('Home cards agree with the guard', () => {
     expect(targets(w)).not.toContain('/kb')
     expect(targets(w)).not.toContain('/elicitation')
     expect(targets(w)).not.toContain('/2026Workshop')
+    expect(targets(w)).not.toContain('/2026OsijekWorkshop')
   })
 
-  it('shows the 2026Workshop card only to those granted it', async () => {
+  it('shows the workshop cards only to those granted them', async () => {
     const w = home(attendee)
     await flushPromises()
     expect(targets(w)).toContain('/2026Workshop')
+    expect(targets(w)).toContain('/2026OsijekWorkshop')
   })
 
   it('shows it to curators', async () => {
@@ -259,6 +298,8 @@ describe('access rules', () => {
     expect(isAllowedForExternal('/2026Workshop/en', external)).toBe(false)
     expect(isAllowedForExternal('/2026Workshop/en', externalAttendee)).toBe(true)
     expect(isAllowedForExternal('/2026Workshopx', externalAttendee)).toBe(false)
+    expect(isAllowedForExternal('/2026OsijekWorkshop/hr', external)).toBe(false)
+    expect(isAllowedForExternal('/2026OsijekWorkshop/hr', externalAttendee)).toBe(true)
   })
 
   it('grant elicitation by capability or implying role', () => {

@@ -1,17 +1,19 @@
 """
-Workshop wiki: the cleaned, bilingual notes from the AdvanDEB workshop
-(the "2026Workshop" page).
+Workshop wikis: the cleaned, bilingual notes from the AdvanDEB workshops, one
+bundle per workshop (WORKSHOPS): the "2026Workshop" page (November 2026) and
+the "2026OsijekWorkshop" page (Osijek, December 2026). Every read route takes
+``?workshop=``, and without it serves 2026Workshop as before.
 
 Read-only, and only for the people who were there. Administrators always see
-it; everyone else needs the ``workshop_2026`` capability, which an
-administrator grants per user here (/access). New accounts start without it,
-experts included. What each reader then sees inside the wiki depends on their
+them; everyone else needs the ``workshop_2026`` capability, which an
+administrator grants per user here (/access) and which opens both workshops.
+New accounts start without it, experts included. What each reader then sees inside the wiki depends on their
 tier, which app.services.wiki_service filters for.
 
 An external contributor is confined to the elicitation routes by app.core.auth,
 except that the workshop grant also opens /api/wiki to them.
 """
-from typing import List, Literal
+from typing import Dict, List, Literal
 
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -27,9 +29,18 @@ router = APIRouter()
 
 UNAVAILABLE = "The workshop wiki has not been published on this server yet."
 
+# Workshop (its address in the app) → the setting that holds its bundle path.
+# Workshop below must list the same keys.
+WORKSHOPS: Dict[str, str] = {
+    "2026Workshop": "WIKI_BUNDLE_PATH",
+    "2026OsijekWorkshop": "WIKI_OSIJEK_BUNDLE_PATH",
+}
+Workshop = Literal["2026Workshop", "2026OsijekWorkshop"]
+DEFAULT_WORKSHOP = "2026Workshop"
 
-def _store() -> WikiStore:
-    return get_wiki_store(settings.WIKI_BUNDLE_PATH)
+
+def _store(workshop: str = DEFAULT_WORKSHOP) -> WikiStore:
+    return get_wiki_store(getattr(settings, WORKSHOPS[workshop]))
 
 
 def _call(fn, *args):
@@ -40,23 +51,33 @@ def _call(fn, *args):
 
 
 @router.get("/index")
-async def wiki_index(current_user: dict = Depends(require_workshop)):
+async def wiki_index(
+    workshop: Workshop = DEFAULT_WORKSHOP,
+    current_user: dict = Depends(require_workshop),
+):
     """Every note the caller may open: titles, sections, tags, badge counts."""
-    return _call(_store().index, current_user)
+    return _call(_store(workshop).index, current_user)
 
 
 @router.get("/notes/{note_id}")
-async def wiki_note(note_id: str, current_user: dict = Depends(require_workshop)):
+async def wiki_note(
+    note_id: str,
+    workshop: Workshop = DEFAULT_WORKSHOP,
+    current_user: dict = Depends(require_workshop),
+):
     """One note in both languages, with its links filtered to the caller's tier."""
-    note = _call(_store().note, current_user, note_id)
+    note = _call(_store(workshop).note, current_user, note_id)
     if note is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
     return note
 
 
 @router.get("/graph")
-async def wiki_graph(current_user: dict = Depends(require_workshop)):
-    return _call(_store().graph, current_user)
+async def wiki_graph(
+    workshop: Workshop = DEFAULT_WORKSHOP,
+    current_user: dict = Depends(require_workshop),
+):
+    return _call(_store(workshop).graph, current_user)
 
 
 @router.get("/search")
@@ -64,16 +85,20 @@ async def wiki_search(
     q: str = Query(..., min_length=1, max_length=200),
     lang: Literal["hr", "en"] = "hr",
     limit: int = Query(40, ge=1, le=100),
+    workshop: Workshop = DEFAULT_WORKSHOP,
     current_user: dict = Depends(require_workshop),
 ):
-    return {"results": _call(_store().search, current_user, q, lang, limit)}
+    return {"results": _call(_store(workshop).search, current_user, q, lang, limit)}
 
 
 @router.post("/reload")
-async def wiki_reload(current_user: dict = Depends(require_admin)):
+async def wiki_reload(
+    workshop: Workshop = DEFAULT_WORKSHOP,
+    current_user: dict = Depends(require_admin),
+):
     """Re-read the bundle now. A replaced file is picked up on the next request
     anyway; this makes it explicit and reports what was loaded."""
-    store = _store()
+    store = _store(workshop)
     store._mtime = None
     bundle = _call(store.bundle)
     return {"built": bundle.get("built"), "notes": len(bundle["notes"])}

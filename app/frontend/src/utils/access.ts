@@ -24,8 +24,11 @@ export const KB_ROLES = ['administrator', 'knowledge_curator'] as const
  */
 export const EXTERNAL_ALLOWED_PREFIXES = ['/elicitation', '/settings', '/login'] as const
 
-/** The 2026Workshop wiki, and its first address (which redirects to it). */
-export const WORKSHOP_PREFIXES = ['/2026Workshop', '/wiki'] as const
+/**
+ * The workshop wikis (2026Workshop, 2026OsijekWorkshop), and the first
+ * address of 2026Workshop (which redirects to it). One grant opens them all.
+ */
+export const WORKSHOP_PREFIXES = ['/2026Workshop', '/2026OsijekWorkshop', '/wiki'] as const
 export const CAP_WORKSHOP = 'workshop_2026'
 
 function roles(u: AccessSubject | null | undefined): string[] {
@@ -71,9 +74,9 @@ export function isExternalOnly(u: AccessSubject | null | undefined): boolean {
 }
 
 /**
- * The 2026Workshop wiki is for the experts who were at the workshop: an
- * administrator grants it per account (Admin › Experts), and new accounts start
- * without it. Mirrors the backend's require_workshop (app/core/dependencies.py).
+ * The workshop wikis are for the experts who were at the workshops: an
+ * administrator grants them per account (Admin › Experts), and new accounts
+ * start without them. Mirrors the backend's require_workshop (app/core/dependencies.py).
  */
 export function canSeeWorkshop(u: AccessSubject | null | undefined): boolean {
   return isAdmin(u) || (u?.capabilities ?? []).includes(CAP_WORKSHOP)

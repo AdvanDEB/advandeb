@@ -32,10 +32,12 @@
           <p>Role-aware guide to the app</p>
         </router-link>
 
-        <router-link v-if="showWorkshop" to="/2026Workshop" class="feature-card">
-          <h3>Workshop Wiki</h3>
-          <p>Results of the November 2026 workshop, in Croatian and English</p>
-        </router-link>
+        <template v-if="showWorkshop">
+          <router-link v-for="k in WORKSHOP_KEYS" :key="k" :to="`/${k}`" class="feature-card">
+            <h3>{{ WORKSHOPS[k].label }}</h3>
+            <p>{{ WORKSHOPS[k].card }}</p>
+          </router-link>
+        </template>
 
         <router-link v-if="canElicit" to="/elicitation" class="feature-card">
           <h3>Elicitation</h3>
@@ -140,6 +142,7 @@
 import { computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { canElicit as userCanElicit, canSeeWorkshop, canUseKnowledgeBuilder } from '@/utils/access'
+import { WORKSHOPS, WORKSHOP_KEYS } from '@/utils/wikiText'
 
 const authStore = useAuthStore()
 

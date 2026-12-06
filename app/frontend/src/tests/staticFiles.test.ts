@@ -40,7 +40,16 @@ describe('robots.txt', () => {
     const longest = (list: string[]) => Math.max(-1, ...list.filter(r => p.startsWith(r)).map(r => r.length))
     return longest(disallowed) > longest(allowed)
   }
-  const routes = router.getRoutes().filter(r => !r.path.includes(':pathMatch'))
+  // The workshop wikis share their routes, which name the workshop in a
+  // constrained first segment (/:workshop(2026Workshop|2026OsijekWorkshop)/…);
+  // robots.txt has to cover each of them.
+  const expand = (p: string): string[] => {
+    const m = p.match(/^\/:\w+\(([^()]+)\)(.*)$/)
+    return m ? m[1].split('|').map(w => `/${w}${m[2]}`) : [p]
+  }
+  const routes = router.getRoutes()
+    .filter(r => !r.path.includes(':pathMatch'))
+    .flatMap(r => expand(r.path).map(p => ({ path: p, meta: r.meta })))
 
   it('keeps crawlers off every signed-in route', () => {
     const open = routes.filter(r => r.meta.requiresAuth && !blocked(r.path)).map(r => r.path)

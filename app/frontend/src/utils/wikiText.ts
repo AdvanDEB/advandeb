@@ -1,6 +1,13 @@
 import type { WikiLang, WikiTitle } from '@/utils/wikiApi'
 
-/** Interface text, claim badges and labels for the workshop wiki, in both languages. */
+/** Interface text, claim badges and labels for the workshop wikis, in both languages. */
+
+/**
+ * A workshop wiki's key: its address in the app (/2026OsijekWorkshop/…) and
+ * the backend's ?workshop= (app/api/routes/wiki.py WORKSHOPS).
+ */
+export type WorkshopKey = '2026Workshop' | '2026OsijekWorkshop'
+export const WORKSHOP_KEYS: WorkshopKey[] = ['2026Workshop', '2026OsijekWorkshop']
 
 export const WIKI_LANGS: WikiLang[] = ['hr', 'en']
 
@@ -81,6 +88,45 @@ export const UI = {
   },
 } as const
 
+/**
+ * What differs between the workshop wikis: the name in the sidebar, and the
+ * title, subtitle and lede of each wiki's home page. Everything else in UI is
+ * shared.
+ */
+export const WORKSHOPS: Record<WorkshopKey, {
+  label: string
+  card: string
+  text: Record<WikiLang, { title: string; sub: string; lede: string }>
+}> = {
+  '2026Workshop': {
+    label: '2026Workshop',
+    card: 'Results of the November 2026 workshop, in Croatian and English',
+    text: { hr: UI.hr, en: UI.en },
+  },
+  '2026OsijekWorkshop': {
+    label: '2026OsijekWorkshop',
+    card: 'Results of the Osijek workshop (30 Nov – 3 Dec 2026), in Croatian and English',
+    text: {
+      hr: {
+        title: 'Wiki radionice u Osijeku',
+        sub: 'Radionica AdvanDEB · Osijek · 30. 11. – 3. 12. 2026.',
+        lede: 'Rezultati radionice AdvanDEB u Osijeku: pojmovi, modeli, organizmi i podaci, plan objave, otvorena pitanja i program po danima, međusobno povezani.',
+      },
+      en: {
+        title: 'Osijek workshop wiki',
+        sub: 'AdvanDEB workshop · Osijek · 30 Nov – 3 Dec 2026',
+        lede: 'Results of the AdvanDEB workshop in Osijek: concepts, models, organisms and data, the publication plan, open questions and the programme by day, all cross-linked.',
+      },
+    },
+  },
+}
+
+/** The interface text for one workshop wiki in one language. */
+export function uiFor(workshop: WorkshopKey, lang: WikiLang) {
+  const { title, sub, lede } = WORKSHOPS[workshop].text[lang]
+  return { ...UI[lang], title, sub, lede }
+}
+
 export const SECTIONS: Record<string, [string, string]> = {
   concepts: ['Pojmovi', 'Concepts'],
   models: ['Modeli', 'Models'],
@@ -128,6 +174,7 @@ export const TAGS: Record<string, [string, string]> = {
   'tema/fiziologija': ['Fiziologija', 'Physiology'],
   'tema/metodologija': ['Metodologija', 'Methodology'],
   'tema/projekt': ['Projekt', 'Project'],
+  'tema/podaci': ['Podaci', 'Data'],
 }
 
 export const TYPES_EN: Record<string, string> = {

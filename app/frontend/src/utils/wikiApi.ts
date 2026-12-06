@@ -1,7 +1,11 @@
 import api from '@/utils/api'
+import type { WorkshopKey } from '@/utils/wikiText'
+
+export type { WorkshopKey }
 
 /**
- * The workshop wiki (/api/wiki, app/backend/app/api/routes/wiki.py).
+ * The workshop wikis (/api/wiki, app/backend/app/api/routes/wiki.py), one per
+ * workshop, chosen with ?workshop=.
  *
  * Read-only, and already filtered to what the caller may open: hidden notes
  * are absent from the index, links, backlinks, graph and search alike.
@@ -57,46 +61,38 @@ export interface WikiHit {
 }
 
 // The index and the notes do not change while a tab is open (a republished
-// bundle shows up on the next page load), so each is fetched once.
-let indexPromise: Promise<WikiIndex> | null = null
-const notes = new Map<string, Promise<WikiNote>>()
-let graphPromise: Promise<WikiGraph> | null = null
+// bundle shows up on the next page load), so each is fetched once per
+// workshop. Note ids repeat across workshops ("Početna", "Slaba homeostaza").
+const cache = new Map<string, Promise<unknown>>()
 
-function once<T>(p: Promise<T>, forget: () => void): Promise<T> {
-  return p.catch((err) => { forget(); throw err })
-}
-
-export function getWikiIndex(): Promise<WikiIndex> {
-  indexPromise ??= once(
-    api.get<WikiIndex>('/wiki/index').then(r => r.data),
-    () => { indexPromise = null },
-  )
-  return indexPromise
-}
-
-export function getWikiNote(id: string): Promise<WikiNote> {
-  let p = notes.get(id)
+function once<T>(key: string, load: () => Promise<T>): Promise<T> {
+  let p = cache.get(key) as Promise<T> | undefined
   if (!p) {
-    p = once(
-      // A 404 is an answer here (a stale link, or a note the reader may not
-      // open); the view says so itself.
-      api.get<WikiNote>(`/wiki/notes/${encodeURIComponent(id)}`, { skipErrorToast: [404] }).then(r => r.data),
-      () => { notes.delete(id) },
-    )
-    notes.set(id, p)
+    p = load().catch((err) => { cache.delete(key); throw err })
+    cache.set(key, p)
   }
   return p
 }
 
-export function getWikiGraph(): Promise<WikiGraph> {
-  graphPromise ??= once(
-    api.get<WikiGraph>('/wiki/graph').then(r => r.data),
-    () => { graphPromise = null },
-  )
-  return graphPromise
+export function getWikiIndex(workshop: WorkshopKey): Promise<WikiIndex> {
+  return once(`${workshop}:index`, () =>
+    api.get<WikiIndex>('/wiki/index', { params: { workshop } }).then(r => r.data))
 }
 
-export async function searchWiki(q: string, lang: WikiLang): Promise<WikiHit[]> {
-  const r = await api.get<{ results: WikiHit[] }>('/wiki/search', { params: { q, lang } })
+export function getWikiNote(workshop: WorkshopKey, id: string): Promise<WikiNote> {
+  return once(`${workshop}:note:${id}`, () =>
+    // A 404 is an answer here (a stale link, or a note the reader may not
+    // open); the view says so itself.
+    api.get<WikiNote>(`/wiki/notes/${encodeURIComponent(id)}`, { params: { workshop }, skipErrorToast: [404] })
+      .then(r => r.data))
+}
+
+export function getWikiGraph(workshop: WorkshopKey): Promise<WikiGraph> {
+  return once(`${workshop}:graph`, () =>
+    api.get<WikiGraph>('/wiki/graph', { params: { workshop } }).then(r => r.data))
+}
+
+export async function searchWiki(workshop: WorkshopKey, q: string, lang: WikiLang): Promise<WikiHit[]> {
+  const r = await api.get<{ results: WikiHit[] }>('/wiki/search', { params: { q, lang, workshop } })
   return r.data.results
 }

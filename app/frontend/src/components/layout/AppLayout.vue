@@ -101,6 +101,7 @@ import { useAuthStore } from '@/stores/auth'
 import {
   canElicit as userCanElicit, canSeeWorkshop, canUseKnowledgeBuilder, isAdmin, isExternalOnly,
 } from '@/utils/access'
+import { WORKSHOPS, WORKSHOP_KEYS } from '@/utils/wikiText'
 import ToastNotifications from './ToastNotifications.vue'
 
 const route = useRoute()
@@ -142,9 +143,10 @@ const baseLinks = [
 const externalOnly = computed(() => isExternalOnly(authStore.user))
 const canElicit = computed(() => userCanElicit(authStore.user))
 
-// The 2026Workshop wiki is for those who were at the workshop: an administrator
-// grants it per account, external contributors included.
-const workshopLink = { path: '/2026Workshop', icon: '📖', label: '2026Workshop' }
+// The workshop wikis (2026Workshop, 2026OsijekWorkshop) are for those who were
+// at the workshops: an administrator grants them per account, external
+// contributors included. One grant opens both.
+const workshopLinks = WORKSHOP_KEYS.map(k => ({ path: `/${k}`, icon: '📖', label: WORKSHOPS[k].label }))
 
 const navLinks = computed(() => {
   if (externalOnly.value) {
@@ -153,12 +155,12 @@ const navLinks = computed(() => {
     // external contributor has no chat. The route stays reachable if they are
     // sent there directly; it simply is not offered.
     const own = [{ path: '/elicitation', icon: '✎', label: 'Elicitation' }]
-    if (canSeeWorkshop(authStore.user)) own.push(workshopLink)
+    if (canSeeWorkshop(authStore.user)) own.push(...workshopLinks)
     return own
   }
 
   const links = [...baseLinks]
-  if (canSeeWorkshop(authStore.user)) links.splice(6, 0, workshopLink) // after Docs
+  if (canSeeWorkshop(authStore.user)) links.splice(6, 0, ...workshopLinks) // after Docs
   // Elicitation is capability-gated: the DEB experts who provide the judgments
   // hold knowledge_explorator only, so the link follows the capability rather
   // than the role. Showing it to everyone would mean a 403 on click.

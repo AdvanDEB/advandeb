@@ -58,10 +58,12 @@ class Settings(BaseSettings):
     # socket indefinitely. On expiry the conversation gets an error message.
     CHAT_TURN_TIMEOUT_SECONDS: float = 480
 
-    # The workshop wiki bundle (app/scripts/wiki/build_wiki.py). It lives outside
-    # the repository because it summarises internal project documents; the
-    # backend re-reads it whenever the file changes (app/services/wiki_service.py).
+    # The workshop wiki bundles (app/scripts/wiki/build_wiki.py), one per
+    # workshop (app/api/routes/wiki.py WORKSHOPS). They live outside the
+    # repository because they summarise internal project documents; the backend
+    # re-reads a bundle whenever its file changes (app/services/wiki_service.py).
     WIKI_BUNDLE_PATH: str = str(Path.home() / "advandeb-data" / "wiki" / "wiki-bundle.json")
+    WIKI_OSIJEK_BUNDLE_PATH: str = str(Path.home() / "advandeb-data" / "wiki" / "osijek-2026" / "wiki-bundle.json")
     
     # Google OAuth (optional — native login works without these)
     GOOGLE_CLIENT_ID: Optional[str] = None

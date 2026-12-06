@@ -1,6 +1,7 @@
 """
-The workshop wiki: the results of the AdvanDEB workshop of November 2026 in
-Croatian and English, as built by ``app/scripts/wiki/build_wiki.py``. It is the
+The workshop wikis: the results of an AdvanDEB workshop in Croatian and
+English, as built by ``app/scripts/wiki/build_wiki.py``, one bundle per workshop
+(the November 2026 workshop, the Osijek workshop of December 2026). Each is the
 reader's edition. The builder leaves out recordings, transcripts and the vault's
 housekeeping notes, and cites workshop sessions instead of recordings.
 

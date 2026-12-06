@@ -249,3 +249,75 @@ def test_granting_is_for_administrators_and_checks_its_input(client, auth_header
                        json={"user_ids": [], "granted": True}).status_code == 422
     assert client.post("/api/wiki/access", headers=admin,
                        json={"user_ids": ["6560f0f0f0f0f0f0f0f0f0f0"], "granted": True}).status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# A second workshop: the same routes with ?workshop=                           #
+# --------------------------------------------------------------------------- #
+
+OSIJEK = {
+    "version": 1,
+    "built": "2026-12-06T12:00",
+    "sections": ["concepts", "journal"],
+    "notes": {
+        # The same id as a note of the first workshop, with other content.
+        "Slaba homeostaza": _note("Slaba homeostaza", "concepts", "open",
+                                  "Koliko je jaka slaba homeostaza u Osijeku."),
+        "2026-11-30": _note("2026-11-30", "journal", "open", "Dan 1 u Osijeku."),
+    },
+    "assets": {},
+}
+
+
+@pytest.fixture
+def osijek_path(tmp_path, monkeypatch):
+    from app.core.config import settings
+    path = tmp_path / "osijek" / "wiki-bundle.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(OSIJEK, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(settings, "WIKI_OSIJEK_BUNDLE_PATH", str(path))
+    return path
+
+
+def test_each_workshop_serves_its_own_bundle(client, auth_header, readers, bundle_path, osijek_path):
+    member = readers["member"]
+    first = _ids(_get(client, auth_header, member, "/api/wiki/index").json())
+    same = _ids(_get(client, auth_header, member, "/api/wiki/index", workshop="2026Workshop").json())
+    osijek = _ids(_get(client, auth_header, member, "/api/wiki/index", workshop="2026OsijekWorkshop").json())
+    assert first == same and "Čovjek" in first
+    assert osijek == {"Slaba homeostaza", "2026-11-30"}
+
+    nid = "/api/wiki/notes/" + quote("Slaba homeostaza")
+    assert "Osijeku" not in _get(client, auth_header, member, nid).json()["md"]["hr"]
+    assert "Osijeku" in _get(client, auth_header, member, nid, workshop="2026OsijekWorkshop").json()["md"]["hr"]
+    r = _get(client, auth_header, member, "/api/wiki/notes/" + quote("Čovjek"), workshop="2026OsijekWorkshop")
+    assert r.status_code == 404
+
+    graph = _get(client, auth_header, member, "/api/wiki/graph", workshop="2026OsijekWorkshop").json()
+    assert {n["id"] for n in graph["nodes"]} == osijek
+    hits = _get(client, auth_header, member, "/api/wiki/search", q="osijeku", workshop="2026OsijekWorkshop").json()
+    assert {h["id"] for h in hits["results"]} == osijek
+    assert _get(client, auth_header, member, "/api/wiki/search", q="osijeku").json()["results"] == []
+
+
+def test_an_unknown_workshop_is_refused(client, auth_header, readers, bundle_path, osijek_path):
+    r = _get(client, auth_header, readers["admin"], "/api/wiki/index", workshop="../../etc")
+    assert r.status_code == 422
+
+
+def test_an_unpublished_workshop_is_a_clear_503(client, auth_header, readers, bundle_path, tmp_path, monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "WIKI_OSIJEK_BUNDLE_PATH", str(tmp_path / "missing.json"))
+    r = _get(client, auth_header, readers["member"], "/api/wiki/index", workshop="2026OsijekWorkshop")
+    assert r.status_code == 503
+    assert _get(client, auth_header, readers["member"], "/api/wiki/index").status_code == 200
+
+
+def test_the_one_grant_opens_both_workshops(client, auth_header, make_user, bundle_path, osijek_path):
+    plain = make_user("plain-osijek@example.org", roles=["knowledge_explorator"])
+    expert = make_user("external-osijek@example.org", roles=["external_contributor"],
+                       capabilities=["sf_elicitation", CAP_WORKSHOP_2026])
+    r = _get(client, auth_header, plain, "/api/wiki/index", workshop="2026OsijekWorkshop")
+    assert r.status_code == 403
+    r = _get(client, auth_header, expert, "/api/wiki/index", workshop="2026OsijekWorkshop")
+    assert r.status_code == 200

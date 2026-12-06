@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Build the workshop wiki bundle (hr/en) from an Obsidian vault.
 
+One script serves every workshop vault: ``--base`` is the wiki's address in the
+app (``/2026Workshop``, ``/2026OsijekWorkshop``), and publish.sh picks the
+vault, mirror, edits and bundle path for a workshop by name.
+
 The vault, in Croatian, is the single source of truth. English lives in a mirror
 tree (``<en>/<same rel path>.md``) produced by translation. ``<en>/_manifest.json``
 records the sha256 of the Croatian source each translation was made from, so a
@@ -12,6 +16,7 @@ The output is a JSON bundle, which the backend serves from settings.WIKI_BUNDLE_
 self-contained HTML preview for offline review.
 
     build_wiki.py --vault SRC/Workshop --en SRC/wiki-en --json wiki-bundle.json
+    build_wiki.py --vault SRC/WorkshopOsijek2026 --base /2026OsijekWorkshop ...
     build_wiki.py ... --html preview.html --links hash \
                   --marked node_modules/marked/marked.min.js \
                   --purify node_modules/dompurify/dist/purify.min.js
@@ -53,12 +58,14 @@ SECTIONS = [
     ("maps", "MOC"),
     ("questions", "Pitanja"),
     ("meta", "Meta"),
+    ("work", "Rad"),
 ]
 SPECIAL = {
     "MOC/Početna.md": "home",
     "Claude/Sažetak radionice.md": "hub",
-    "AdvanDEB radionica.md": "livenotes",
 }
+# A note in the vault root is the user's own: the live notes taken during the
+# talks ("AdvanDEB radionica.md", "WorkshopOsijek 2026.md"). See section_for.
 # Who may read a section (the backend enforces it): summaries of internal
 # project documents from Drive. Everything else is "open".
 TIERS = {"drive": "internal"}
@@ -70,7 +77,9 @@ SKIP_FILES = {"Welcome.md"}
 # housekeeping (conventions, templates) stay out. Links to them become plain
 # text, recordings are never embedded or named, and a citation of a recording
 # becomes a citation of the workshop session it came from (see Reader).
-EXCLUDED_SECTIONS = {"transcripts", "livenotes", "meta"}
+# "work" (Rad/) tracks the writing of the papers that grew out of a workshop:
+# branches, commits, open TODOs. It is not a workshop result either.
+EXCLUDED_SECTIONS = {"transcripts", "livenotes", "meta", "work"}
 
 WIKILINK = re.compile(r"(!?)\[\[([^\[\]\n]+?)\]\]")
 FENCE = re.compile(r"(^```.*?^```[^\n]*$)", re.M | re.S)
@@ -116,6 +125,8 @@ def jsonable(v):
 def section_for(rel: str) -> str:
     if rel in SPECIAL:
         return SPECIAL[rel]
+    if "/" not in rel:
+        return "livenotes"
     for key, folder in SECTIONS:
         if rel.startswith(folder + "/"):
             return key
@@ -329,8 +340,9 @@ class Reader:
 
 class Vault:
     def __init__(self, vault: Path, en_root: Path | None, links: str = "app",
-                 reader: Reader | None = None):
+                 reader: Reader | None = None, base: str = "/2026Workshop"):
         self.vault = vault
+        self.base = base.rstrip("/")
         self.en_root = en_root
         self.links = links
         self.reader = reader or Reader()
@@ -344,7 +356,7 @@ class Vault:
     def href(self, lang: str, nid: str) -> str:
         if self.links == "hash":
             return f"#/{lang}/{quote(nid, safe='')}"
-        return f"/2026Workshop/{lang}/n/{quote(nid, safe='')}"
+        return f"{self.base}/{lang}/n/{quote(nid, safe='')}"
 
     def load(self):
         for rel, p in walk_vault(self.vault):
@@ -521,12 +533,15 @@ def main():
     ap.add_argument("--json", type=Path, help="write the bundle here")
     ap.add_argument("--html", type=Path, help="write a self-contained preview here")
     ap.add_argument("--links", choices=["app", "hash"], default=None,
-                    help="link style: app (/2026Workshop/...) or hash (#/..., for the preview); "
+                    help="link style: app (<base>/...) or hash (#/..., for the preview); "
                          "default: hash when only --html is given")
+    ap.add_argument("--base", default="/2026Workshop",
+                    help="the wiki's address in the app, e.g. /2026OsijekWorkshop (default: %(default)s)")
     ap.add_argument("--template", type=Path, default=HERE / "preview_template.html")
     ap.add_argument("--marked", type=Path)
     ap.add_argument("--purify", type=Path)
-    ap.add_argument("--edits", type=Path, help="reader edits (YAML), see Reader")
+    ap.add_argument("--edits", type=Path, action="append", default=[],
+                    help="reader edits (YAML), see Reader; repeat to combine several files")
     ap.add_argument("--strict", action="store_true",
                     help="fail on broken links, stale edits or leftover mentions of recordings")
     ap.add_argument("--write-manifest", action="store_true",
@@ -535,10 +550,12 @@ def main():
     links = a.links or ("hash" if a.html and not a.json else "app")
     vault, en = a.vault.expanduser(), a.en.expanduser() if a.en else None
 
-    edits = yaml.safe_load(a.edits.read_text(encoding="utf-8")) if a.edits else []
+    edits = []
+    for f in a.edits:
+        edits += yaml.safe_load(f.read_text(encoding="utf-8")) or []
 
     def fresh() -> Vault:
-        v = Vault(vault, en, links, Reader(edits))
+        v = Vault(vault, en, links, Reader(edits), a.base)
         v.load()
         return v
 

@@ -4,7 +4,10 @@ import {
   canElicit, canSeeWorkshop, canUseKnowledgeBuilder, isAdmin, isAllowedForExternal, isExternalOnly,
 } from '@/utils/access'
 import { forgetAutoReload, isChunkLoadError, recoverFromChunkError } from '@/utils/staleChunk'
-import { preferredLang } from '@/utils/wikiText'
+import { WORKSHOP_KEYS, preferredLang } from '@/utils/wikiText'
+
+/** The path segment of a workshop wiki: one of WORKSHOP_KEYS, nothing else. */
+const WORKSHOP_PATTERN = WORKSHOP_KEYS.join('|')
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -81,40 +84,42 @@ const router = createRouter({
       component: () => import('@/views/DocumentationView.vue'),
       meta: { title: 'Documentation', requiresAuth: true }
     },
-    // The workshop wiki. Every page carries its language, so a link opens in
-    // the language it was shared in; /2026Workshop alone picks the reader's.
+    // The workshop wikis, one per workshop (utils/wikiText.ts WORKSHOPS), all
+    // served by WikiView. Every page carries its workshop and its language, so
+    // a link opens in the language it was shared in; /2026Workshop alone picks
+    // the reader's.
     {
-      path: '/2026Workshop',
+      path: `/:workshop(${WORKSHOP_PATTERN})`,
       name: 'wiki',
-      redirect: () => ({ name: 'wiki-home', params: { lang: preferredLang() } }),
+      redirect: (to) => ({ name: 'wiki-home', params: { workshop: to.params.workshop, lang: preferredLang() } }),
       meta: { title: 'Wiki', requiresAuth: true, requiresWorkshop: true }
     },
     {
-      path: '/2026Workshop/:lang(hr|en)',
+      path: `/:workshop(${WORKSHOP_PATTERN})/:lang(hr|en)`,
       name: 'wiki-home',
       component: () => import('@/views/WikiView.vue'),
       meta: { title: 'Wiki', requiresAuth: true, requiresWorkshop: true }
     },
     {
-      path: '/2026Workshop/:lang(hr|en)/n/:id',
+      path: `/:workshop(${WORKSHOP_PATTERN})/:lang(hr|en)/n/:id`,
       name: 'wiki-note',
       component: () => import('@/views/WikiView.vue'),
       meta: { title: 'Wiki', requiresAuth: true, requiresWorkshop: true }
     },
     {
-      path: '/2026Workshop/:lang(hr|en)/graph',
+      path: `/:workshop(${WORKSHOP_PATTERN})/:lang(hr|en)/graph`,
       name: 'wiki-graph',
       component: () => import('@/views/WikiView.vue'),
       meta: { title: 'Wiki', requiresAuth: true, requiresWorkshop: true }
     },
     {
-      path: '/2026Workshop/:lang(hr|en)/search',
+      path: `/:workshop(${WORKSHOP_PATTERN})/:lang(hr|en)/search`,
       name: 'wiki-search',
       component: () => import('@/views/WikiView.vue'),
       meta: { title: 'Wiki', requiresAuth: true, requiresWorkshop: true }
     },
     {
-      path: '/2026Workshop/:lang(hr|en)/tag/:tag(.*)',
+      path: `/:workshop(${WORKSHOP_PATTERN})/:lang(hr|en)/tag/:tag(.*)`,
       name: 'wiki-tag',
       component: () => import('@/views/WikiView.vue'),
       meta: { title: 'Wiki', requiresAuth: true, requiresWorkshop: true }

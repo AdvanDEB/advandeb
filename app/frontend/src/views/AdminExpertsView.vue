@@ -155,15 +155,16 @@
       </table>
     </section>
 
-    <!-- ── 2026Workshop access ─────────────────────────────────────── -->
+    <!-- ── Workshop wiki access (2026Workshop, 2026OsijekWorkshop) ───── -->
     <section class="el-card">
       <div class="card-head">
-        <h2>2026Workshop access</h2>
+        <h2>Workshop wiki access</h2>
         <span v-if="workshop.length" class="count-pill ghost">{{ workshopWithAccess }} with access</span>
       </div>
       <p class="muted ws-intro">
-        Who may open the 2026Workshop wiki. Administrators always can. Every other
-        account, experts included, starts without access until it is granted here.
+        Who may open the workshop wikis, 2026Workshop and 2026OsijekWorkshop: one
+        grant opens both. Administrators always can. Every other account, experts
+        included, starts without access until it is granted here.
       </p>
 
       <div v-if="expertsWithout.length" class="ws-bulk">
