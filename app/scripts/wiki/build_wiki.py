@@ -180,7 +180,8 @@ def map_outside_code(text: str, fn) -> str:
 
 REC = r"\[\[Recording (\d{14})(?:\.\w+)?(?:\|[^\]\n]*)?\]\]"
 TIME = r"\d{1,3}:\d{2}(?::\d{2})?"
-TIMES = rf"~?{TIME}(?:\s*[–-]\s*~?{TIME})?(?:,\s*~?{TIME}(?:\s*[–-]\s*~?{TIME})?)*"
+# Several spans of one recording are joined by "," or ";".
+TIMES = rf"~?{TIME}(?:\s*[–-]\s*~?{TIME})?(?:[,;]\s*~?{TIME}(?:\s*[–-]\s*~?{TIME})?)*"
 AUDIO_EMBED = re.compile(r"!\[\[[^\]\n]+\.(?:m4a|ogg|webm|mp3|wav|opus)(?:\|[^\]\n]*)?\]\]")
 # "- 10:30–10:38 · [[Recording …]] (8:22) — topic": the journal's recording slot.
 JOURNAL_SLOT = re.compile(rf"\s*·\s*{REC}\s*\({TIME}\)")
@@ -251,7 +252,7 @@ class Reader:
         clock = ""
         if times and start:
             spans = []
-            for span in times.split(","):
+            for span in re.split(r"[,;]", times):
                 ends = [start + timedelta(seconds=parse_clock(t)) for t in re.split(r"\s*[–-]\s*", span.strip())]
                 a, b = ends[0].strftime("%H:%M"), ends[-1].strftime("%H:%M")
                 spans.append(a if a == b else f"{a}–{b}")
