@@ -46,6 +46,9 @@ POLICIES = {
     # (none of the matrix personas but the administrator hold it).
     "workshop": {"anonymous": 401, "explorator": 403, "curator": 403, "admin": OK,
                  "external_contributor": 403, "suspended": 401},
+    # The MCP endpoint takes connector tokens only (app/api/routes/mcp.py): a
+    # browser session, however privileged, is not one.
+    "connector": dict.fromkeys(CALLERS, 401),
 }
 
 BATCH_ID = str(ObjectId())
@@ -76,6 +79,13 @@ ENDPOINTS = [
     ("/api/wiki", "GET", "/api/wiki/index", "workshop", 200, "header"),
     ("/api/wiki", "POST", "/api/wiki/reload", "admin", 200, "header"),
     ("/api/wiki", "GET", "/api/wiki/access", "admin", 200, "header"),
+    # MCP connector. Token settings are for members, and so is the consent step
+    # of the OAuth flow (400: the stub request names no registered client); the
+    # OAuth protocol endpoints themselves are public by design.
+    ("/api/connectors", "GET", "/api/connectors/tokens", "member", 200, "header"),
+    ("/api/oauth", "GET", "/api/oauth/consent", "member", 400, "header"),
+    ("/api/oauth", "GET", "/api/oauth/authorize", "public", 400, "header"),
+    ("/api/mcp", "POST", "/api/mcp", "connector", 401, "header"),
     ("/api/kb/agents", "GET", "/api/kb/agents/models", "curator", 200, "header"),
     ("/api/kb/viz", "GET", "/api/kb/viz/schema/sf_support/status", "curator", 200, "header"),
     ("/api/kb/viz", "GET", "/api/kb/viz/schema/unknown/stream", "curator", 200, "query"),
@@ -238,6 +248,14 @@ def test_every_api_route_requires_auth_unless_listed_public():
         # Browsers POST CSP violation reports without credentials; logged
         # only, size-capped and rate-limited (app/core/security_headers.py).
         "/api/csp-report",
+        # OAuth 2.1 protocol endpoints of the MCP connector: a client has no
+        # session to present. Registration accepts only Claude and loopback
+        # redirects; a code needs a signed-in user's consent and PKCE
+        # (app/services/oauth_service.py). Rate-limited.
+        "/api/oauth/register", "/api/oauth/authorize", "/api/oauth/token", "/api/oauth/revoke",
+        # Authenticated by a connector bearer token, not a session
+        # (app/api/routes/mcp.py, app/services/api_token_service.py).
+        "/api/mcp", "/api/mcp/",
     }
 
     def depends_on_auth(dependant):

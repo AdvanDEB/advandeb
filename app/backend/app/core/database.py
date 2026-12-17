@@ -196,6 +196,11 @@ async def ensure_app_indexes(app_db) -> None:
         name="user_oauth_flows_flow_user",
     )
 
+    # MCP connector: tokens (personal + OAuth grants), OAuth clients and codes.
+    from app.services import api_token_service, oauth_service
+    await api_token_service.ensure_indexes(app_db)
+    await oauth_service.ensure_indexes(app_db)
+
     await _ensure_unique_user_email(app_db)
 
     logger.info("ensure_app_indexes: submission collection indexes verified/created")

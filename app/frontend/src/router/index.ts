@@ -171,6 +171,21 @@ const router = createRouter({
       meta: { title: 'LLM API keys', requiresAuth: true }
     },
     {
+      path: '/settings/connectors',
+      name: 'connectors',
+      component: () => import('@/views/ConnectorsView.vue'),
+      meta: { title: 'Claude connector', requiresAuth: true }
+    },
+    {
+      // The consent step of the MCP connector's OAuth flow: /api/oauth/authorize
+      // sends the browser here with the authorization request in the query, and
+      // a signed-out visitor comes back here after login (?redirect=).
+      path: '/connect/authorize',
+      name: 'oauth-consent',
+      component: () => import('@/views/OAuthConsentView.vue'),
+      meta: { title: 'Connect an app', requiresAuth: true }
+    },
+    {
       path: '/settings/privacy',
       name: 'privacy-settings',
       component: () => import('@/views/PrivacySettingsView.vue'),

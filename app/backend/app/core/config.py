@@ -198,7 +198,35 @@ class Settings(BaseSettings):
     #: Shared across ALL users of the default key (one acquire per chat turn),
     #: not per user. At 5 the whole site could only send five messages a minute.
     DEFAULT_CHAT_RPM: int = 40
-    
+
+    # ── MCP connector (Claude Desktop / Claude Code) ────────────────────────
+    # The public origin the connector is reached at. OAuth metadata and the
+    # MCP resource identifier are absolute URLs, and behind the tunnel the
+    # backend itself sees plain http on localhost, so it cannot derive them.
+    PUBLIC_BASE_URL: str = "https://advandeb.com"
+    MCP_ENABLED: bool = True
+    # Personal access tokens: lifetime offered by default, and the ceiling.
+    MCP_TOKEN_DEFAULT_DAYS: int = 90
+    MCP_TOKEN_MAX_DAYS: int = 365
+    # Live tokens (personal + OAuth grants) one account may hold at once.
+    MCP_TOKENS_PER_USER: int = 20
+    # OAuth: short access tokens, rotating refresh tokens.
+    MCP_OAUTH_ACCESS_TOKEN_MINUTES: int = 60
+    MCP_OAUTH_REFRESH_TOKEN_DAYS: int = 30
+    # Hosts an OAuth client may send the browser back to, besides loopback
+    # (http://localhost / 127.0.0.1, any port — Claude Code and other CLIs).
+    MCP_OAUTH_REDIRECT_HOSTS: str = "claude.ai,claude.com"
+    # Tool calls per token per minute.
+    MCP_RATE_LIMIT_PER_MINUTE: int = 90
+
+    @property
+    def public_base_url(self) -> str:
+        return self.PUBLIC_BASE_URL.rstrip("/")
+
+    @property
+    def mcp_oauth_redirect_hosts(self) -> List[str]:
+        return [h.strip().lower() for h in self.MCP_OAUTH_REDIRECT_HOSTS.split(",") if h.strip()]
+
     @property
     def cors_origins_list(self) -> List[str]:
         """Convert CORS_ORIGINS string to list."""

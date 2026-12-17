@@ -41,6 +41,7 @@ _configure_logging()
 
 from app.core.database import connect_to_mongo, close_mongo_connection, get_database, get_kb_database, ensure_app_indexes
 from app.api.routes import auth, users, documents, facts, chat, elicitation, enrolment, models, ws, graph, llm_keys, tdeb, wiki
+from app.api.routes import mcp as mcp_routes, oauth, connectors
 from app.api.routes.kb import agents as kb_agents
 from app.api.routes.kb import visualization as kb_viz
 from app.api.routes.kb import visualization_stream as kb_viz_stream
@@ -199,6 +200,12 @@ app.include_router(kb_facts.stylized_router,     prefix="/api/kb/stylized-facts"
 app.include_router(kb_facts.facts_router,        prefix="/api/kb/facts",          tags=["kb"])
 app.include_router(kb_similarity.router,         prefix="/api/kb/similarity",     tags=["kb"])
 app.include_router(csp_report_router, prefix="/api")
+# MCP connector (Claude Desktop / Claude Code): the endpoint, its OAuth server
+# and the token settings. The /.well-known metadata lives at the site root.
+app.include_router(mcp_routes.router, prefix="/api/mcp", tags=["mcp"])
+app.include_router(oauth.router, prefix="/api/oauth", tags=["mcp"])
+app.include_router(oauth.wellknown_router, tags=["mcp"])
+app.include_router(connectors.router, prefix="/api/connectors", tags=["mcp"])
 
 
 @app.get("/api/info", tags=["health"])

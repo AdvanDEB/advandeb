@@ -248,7 +248,8 @@ async def test_unique_email_index_failure_does_not_block_startup(caplog):
 
     db = MagicMock()
     for name in ("document_submissions", "fact_submissions", "sf_submissions",
-                 "revoked_tokens", "user_llm_keys", "user_oauth_flows"):
+                 "revoked_tokens", "user_llm_keys", "user_oauth_flows",
+                     "api_tokens", "oauth_clients", "oauth_codes"):
         getattr(db, name).create_index = AsyncMock()
     db.users.create_index = AsyncMock(side_effect=OperationFailure("E11000 duplicate key"))
 

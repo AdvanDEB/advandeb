@@ -132,6 +132,7 @@ const baseLinks = [
   { path: '/documentation', icon: '?', label: 'Docs' },
   { path: '/models',     icon: '📐', label: 'Models' },
   { path: '/settings/llm-keys', icon: '🔑', label: 'LLM Keys' },
+  { path: '/settings/connectors', icon: '🔌', label: 'Connector' },
   { path: '/settings/privacy', icon: '🔒', label: 'Privacy' },
 ]
 
